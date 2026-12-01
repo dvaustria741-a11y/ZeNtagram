@@ -1,12 +1,13 @@
 package com.feurstagram.patches.instants
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
-import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
 import app.morphe.util.asSequence
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.feurstagram.patches.shared.Constants.COMPATIBILITY_INSTAGRAM
@@ -85,23 +86,44 @@ val instantsGalleryPatch = bytecodePatch(
             """,
         )
 
-        // Button lifetime: shown while the camera view model lives.
+        // Button lifetime: shown while the camera view model lives. R8 inlined the view
+        // model's constructor into the one factory that creates it, so there is no <init>
+        // to hook: the hook goes right after the factory runs the superclass constructor
+        // on the new instance.
         val viewModel = mutableClassDefBy(CAMERA_VIEW_MODEL)
-        val constructors = viewModel.methods.filter { it.name == "<init>" }
-        if (constructors.isEmpty()) throw PatchException("Instants camera view model has no constructor")
-        constructors.forEach { method ->
-            val returns = method.instructions.withIndex()
-                .filter { it.value.opcode == Opcode.RETURN_VOID }
-                .map { it.index }
-                .reversed()
-            if (returns.isEmpty()) throw PatchException("Instants camera view model constructor never returns")
-            returns.forEach { index ->
+        val allowedInit = setOf(CAMERA_VIEW_MODEL, viewModel.superclass)
+        var opened = 0
+        classDefForEach classes@{ cls ->
+            if (cls.methods.none { method ->
+                    method.implementation?.instructions?.any {
+                        it.opcode == Opcode.NEW_INSTANCE &&
+                            (it as ReferenceInstruction).reference.toString() == CAMERA_VIEW_MODEL
+                    } == true
+                }
+            ) return@classes
+            mutableClassDefBy(cls.type).methods.forEach methods@{ method ->
+                val body = method.implementation?.instructions?.toList() ?: return@methods
+                val create = body.indexOfFirst {
+                    it.opcode == Opcode.NEW_INSTANCE &&
+                        (it as ReferenceInstruction).reference.toString() == CAMERA_VIEW_MODEL
+                }
+                if (create < 0) return@methods
+                val register = (body[create] as OneRegisterInstruction).registerA
+                val init = (create + 1 until body.size).firstOrNull { index ->
+                    val call = body[index]
+                    if (call.opcode != Opcode.INVOKE_DIRECT) return@firstOrNull false
+                    val ref = (call as ReferenceInstruction).reference as? MethodReference
+                    ref != null && ref.name == "<init>" && ref.definingClass in allowedInit &&
+                        (call as FiveRegisterInstruction).registerC == register
+                } ?: throw PatchException("Instants camera view model is created but never initialised")
                 method.addInstructions(
-                    index,
-                    "invoke-static/range { p0 .. p0 }, $GALLERY->onCameraOpened(Ljava/lang/Object;)V",
+                    init + 1,
+                    "invoke-static/range { v$register .. v$register }, $GALLERY->onCameraOpened(Ljava/lang/Object;)V",
                 )
+                opened++
             }
         }
+        if (opened != 1) throw PatchException("Expected one Instants camera view model creation site, found $opened")
 
         // ViewModel.onCleared is the no-argument override that calls the same method on
         // its superclass. If it is not found uniquely the button is simply left to the
