@@ -1,6 +1,9 @@
 name: Build APK
 
 on:
+  push:
+    branches:
+      - feat/instants-gallery-upload
   workflow_dispatch:
     inputs:
       apk_url:
