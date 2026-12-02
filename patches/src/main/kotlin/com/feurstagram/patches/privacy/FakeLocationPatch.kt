@@ -109,7 +109,7 @@ val fakeLocationPatch = bytecodePatch(
     name = "Fake location",
     description = "Replaces every GPS fix Instagram reads with user-configured coordinates, " +
         "so the story location tag, map features and live location sharing show any place you choose.",
-    default = false,
+    default = true,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
 
