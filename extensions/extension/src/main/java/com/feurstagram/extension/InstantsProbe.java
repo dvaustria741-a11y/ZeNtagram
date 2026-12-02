@@ -49,6 +49,7 @@ final class InstantsProbe {
     private static final int MAX_BODY_BYTES = 4 * 1024 * 1024;
     private static final int MAX_DESCRIPTION = 24_000;
     private static final int MAX_FILE = 1_500_000;
+    private static final int MAX_INDEX_PATHS = 400;
     private static final int MAX_DEPTH = 14;
     private static final long FLUSH_DELAY_MS = 2_000L;
 
@@ -64,6 +65,7 @@ final class InstantsProbe {
 
     // Guarded by LOCK
     private static final Map<String, Integer> SAMPLES = new HashMap<>();
+    private static final Map<String, Integer> REQUESTS = new java.util.TreeMap<>();
     private static StringBuilder content;
     private static Uri file;
     private static boolean flushScheduled;
@@ -98,26 +100,48 @@ final class InstantsProbe {
         return MAX_BODY_BYTES;
     }
 
+    /** Counts one request path, whatever its response turns out to be. Never throws. */
+    static void noteRequest(URI uri) {
+        try {
+            if (uri == null || uri.getPath() == null || !isEnabled()) return;
+            synchronized (LOCK) {
+                startSession();
+                String key = uri.getHost() + " " + uri.getPath();
+                if (REQUESTS.size() >= MAX_INDEX_PATHS && !REQUESTS.containsKey(key)) return;
+                Integer n = REQUESTS.get(key);
+                REQUESTS.put(key, n == null ? 1 : n + 1);
+                scheduleFlush();
+            }
+        } catch (Throwable ignored) {
+            // the probe must never touch the request
+        }
+    }
+
     /** Adds one finished response. Never throws. */
     static void record(URI uri, int status, byte[] body) {
         try {
-            if (uri == null || body == null || body.length == 0) return;
-            String text = new String(body, StandardCharsets.UTF_8).trim();
-            if (!text.startsWith("{") && !text.startsWith("[")) return;
+            if (uri == null || body == null) return;
             String path = uri.getPath();
+            String text = new String(body, StandardCharsets.UTF_8).trim();
+            boolean json = text.startsWith("{") || text.startsWith("[");
             synchronized (LOCK) {
                 if (truncated) return;
+                startSession();
                 int seen = SAMPLES.containsKey(path) ? SAMPLES.get(path) : 0;
                 SAMPLES.put(path, seen + 1);
-                if (content == null) {
-                    content = new StringBuilder("# Feurstagram Instants probe, ")
-                            .append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date()))
-                            .append("\n# Structure only: keys, types, link hosts and query parameter names.\n\n");
-                }
                 content.append("## ").append(path).append(" http=").append(status)
                         .append(" bytes=").append(body.length)
-                        .append(" query=").append(queryNames(uri.getRawQuery())).append('\n')
-                        .append(describe(text)).append('\n');
+                        .append(" query=").append(queryNames(uri.getRawQuery())).append('\n');
+                if (!json) {
+                    content.append("(not JSON)\n\n");
+                } else {
+                    String lower = text.length() > 400_000 ? text.substring(0, 400_000).toLowerCase(Locale.ROOT)
+                            : text.toLowerCase(Locale.ROOT);
+                    if (lower.contains("quicksnap") || lower.contains("instant")) {
+                        content.append("(mentions quicksnap or instant)\n");
+                    }
+                    content.append(describe(text)).append('\n');
+                }
                 if (content.length() > MAX_FILE) {
                     content.append("# file size limit reached, recording stopped\n");
                     truncated = true;
@@ -129,6 +153,23 @@ final class InstantsProbe {
         }
     }
 
+    // Called with LOCK held.
+    private static void startSession() {
+        if (content == null) content = new StringBuilder();
+    }
+
+    // Called with LOCK held.
+    private static String snapshot() {
+        StringBuilder out = new StringBuilder("# Feurstagram Instants probe, ")
+                .append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date()))
+                .append("\n# Structure only: keys, types, link hosts and query parameter names.\n\n")
+                .append("## Request index (every request path seen while the probe was on)\n");
+        for (Map.Entry<String, Integer> e : REQUESTS.entrySet()) {
+            out.append(e.getValue()).append("  ").append(e.getKey()).append('\n');
+        }
+        return out.append('\n').append(content).toString();
+    }
+
     private static void end() {
         synchronized (LOCK) {
             if (content == null) return;
@@ -138,6 +179,7 @@ final class InstantsProbe {
             truncated = false;
             session++;
             SAMPLES.clear();
+            REQUESTS.clear();
         }
     }
 
@@ -158,7 +200,7 @@ final class InstantsProbe {
         Context context = Config.getAppContext();
         if (context == null || content == null) return;
         if (Build.VERSION.SDK_INT < 29) return;
-        final String snapshot = content.toString();
+        final String snapshot = snapshot();
         final Uri existing = file;
         final int owner = session;
         new Thread(() -> write(context, existing, owner, snapshot), "feurstagram-probe").start();

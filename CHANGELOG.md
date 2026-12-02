@@ -15,7 +15,7 @@ All notable changes to Feurstagram should be documented in this file.
   (`InstantsSaver`, via `PixelCopy`) and saves it to Pictures/Feurstagram. It is a screen
   capture at screen resolution, not the original file.
 
-- **Instants probe** (Settings → Privacy, off by default). While on, writes the structure of
+- **Instants probe** (Settings → Privacy, off by default). While on, writes a list of every request path and the structure of
   Instagram's JSON responses (keys, types, link hosts, query parameter names; no values) to a
   text file in Downloads, to find where other people's instants carry their full-size file.
 
