@@ -190,10 +190,14 @@ if [ -f "$REPORT" ] && command -v python3 >/dev/null 2>&1; then
     python3 - "$REPORT" <<'EOF' || true
 import json, sys
 report = json.load(open(sys.argv[1]))
+# Entries are plain strings in some CLI versions and objects in others.
+def label(entry):
+    return entry.get("name") if isinstance(entry, dict) else entry
 for patch in report.get("appliedPatches", []):
-    print(f"    ok   {patch.get('name')}")
+    print(f"    ok   {label(patch)}")
 for patch in report.get("failedPatches", []):
-    print(f"    FAIL {patch.get('name')}: {patch.get('exception') or patch.get('error') or ''}")
+    detail = (patch.get("exception") or patch.get("error") or "") if isinstance(patch, dict) else ""
+    print(f"    FAIL {label(patch)}: {detail}")
 EOF
 fi
 
