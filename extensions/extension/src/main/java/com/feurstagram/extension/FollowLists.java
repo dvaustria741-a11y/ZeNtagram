@@ -340,12 +340,28 @@ final class FollowLists {
         Settings.sealGroup(context, status);
 
         if (lists == null || !lists.ready()) {
+            // "Fetch now" button — no manual scrolling required.
+            Button fetch = Settings.makeButton(context,
+                    FollowListsFetcher.isRunning() ? "Fetching…" : "Fetch lists automatically",
+                    Settings.PRIMARY, Settings.ON_PRIMARY, true);
+            fetch.setOnClickListener(v -> {
+                if (!FollowListsFetcher.isRunning()) {
+                    FollowListsFetcher.start(context);
+                    fetch.setText("Fetching…");
+                    fetch.setEnabled(false);
+                }
+            });
+            LinearLayout.LayoutParams fetchParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            fetchParams.topMargin = Settings.dp(context, 12);
+            column.addView(fetch, fetchParams);
+
             TextView help = new TextView(context);
-            help.setText("Open your profile, tap Followers and scroll to the very end, then tap Following and "
-                    + "scroll to the very end. Feurstagram reads the lists Instagram loads and sends no "
-                    + "requests of its own. Come back here when both show Complete.");
+            help.setText("Tap the button above and Feurstagram will fetch your lists automatically. "
+                    + "You can also scroll your Followers and Following lists in Instagram manually "
+                    + "and come back here — either way works.");
             Settings.body(help);
-            help.setPadding(Settings.dp(context, 4), Settings.dp(context, 12), Settings.dp(context, 4), 0);
+            help.setPadding(Settings.dp(context, 4), Settings.dp(context, 8), Settings.dp(context, 4), 0);
             column.addView(help);
         } else {
             Set<String> followerIds = new HashSet<>(lists.followers.keySet());
