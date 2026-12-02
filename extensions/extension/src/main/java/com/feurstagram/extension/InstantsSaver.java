@@ -34,6 +34,7 @@ import java.io.OutputStream;
 import java.lang.ref.WeakReference;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -41,13 +42,13 @@ import java.util.Locale;
  * Save button for other people's instants.
  *
  * <p>It is shown while an Instants screen is on top of the camera screen without the camera
- * being in use, which is how {@link InstantsGallery} tells the viewer apart (see there). A tap
- * opens a row of the last full-size pictures Instagram loaded ({@link InstantsMedia}); picking
- * one writes the original file to Pictures/Feurstagram. If none were kept, or "Screen capture"
- * is chosen, the pixels of the Instants window are copied with {@link PixelCopy} instead, with
- * the button hidden for the copy. A screen capture has the screen's resolution and includes
- * whatever else is on screen. A protected window may copy as black: turn on "Allow screenshots
- * everywhere" in Settings → Privacy and restart.
+ * being in use, which is how {@link InstantsGallery} tells the viewer apart (see there). One tap
+ * copies the window with {@link PixelCopy} (the button hidden for the copy), finds which of the
+ * last full-size pictures Instagram loaded ({@link InstantsMedia}) is the one on screen
+ * ({@link InstantsMatcher}) and writes that original file to Pictures/Feurstagram. Only when no
+ * picture is clearly the one on screen does it show the candidates, best guess first, to pick
+ * from. With nothing kept it saves the screen copy itself. A protected window may copy as black:
+ * turn on "Allow screenshots everywhere" in Settings → Privacy and restart.
  */
 final class InstantsSaver {
 
@@ -92,13 +93,31 @@ final class InstantsSaver {
         }
     }
 
+    /** One tap: find the instant on screen among the kept originals and save it; ask only if unsure. */
     private static void onTap(Activity activity, View trigger) {
         List<InstantsMedia.Item> items = InstantsMedia.recent();
         if (items.isEmpty()) {
-            capture(activity, trigger);
+            copyScreen(activity, trigger, bitmap -> {
+                if (bitmap != null) writeScreen(activity.getApplicationContext(), bitmap);
+            });
             return;
         }
-        showChooser(activity, trigger, items);
+        copyScreen(activity, trigger, bitmap -> {
+            if (bitmap == null) return;
+            new Thread(() -> {
+                List<InstantsMatcher.Scored> ranked = InstantsMatcher.rank(bitmap, items);
+                bitmap.recycle();
+                MAIN.post(() -> {
+                    if (InstantsMatcher.isConfident(ranked)) {
+                        saveOriginal(activity.getApplicationContext(), ranked.get(0).item);
+                    } else {
+                        List<InstantsMedia.Item> ordered = new ArrayList<>();
+                        for (InstantsMatcher.Scored scored : ranked) ordered.add(scored.item);
+                        showChooser(activity, trigger, ordered);
+                    }
+                });
+            }, "feurstagram-instant-match").start();
+        });
     }
 
     private static void showChooser(Activity activity, View trigger, List<InstantsMedia.Item> items) {
@@ -114,9 +133,11 @@ final class InstantsSaver {
         scroll.addView(row);
 
         AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle("Save which instant?")
+                .setTitle("Not sure which one. Pick the instant")
                 .setView(scroll)
-                .setNeutralButton("Screen capture", (d, which) -> capture(activity, trigger))
+                .setNeutralButton("Screen capture", (d, which) -> copyScreen(activity, trigger, bitmap -> {
+                    if (bitmap != null) writeScreen(activity.getApplicationContext(), bitmap);
+                }))
                 .setNegativeButton("Cancel", null)
                 .create();
 
@@ -201,7 +222,12 @@ final class InstantsSaver {
         }, "feurstagram-instant-save-original").start();
     }
 
-    private static void capture(Activity activity, View trigger) {
+    private interface ScreenListener {
+        /** The copied window, or null when the copy failed (the user was told). */
+        void onScreen(Bitmap bitmap);
+    }
+
+    private static void copyScreen(Activity activity, View trigger, ScreenListener listener) {
         if (busy) return;
         if (Build.VERSION.SDK_INT < 29) {
             toast(activity, "Saving instants needs Android 10 or newer");
@@ -220,22 +246,24 @@ final class InstantsSaver {
             try {
                 PixelCopy.request(window, bitmap, result -> {
                     trigger.setVisibility(View.VISIBLE);
+                    busy = false;
                     if (result == PixelCopy.SUCCESS) {
-                        write(activity.getApplicationContext(), bitmap);
+                        listener.onScreen(bitmap);
                     } else {
-                        busy = false;
                         toast(activity, "Could not copy the screen (error " + result + ")");
+                        listener.onScreen(null);
                     }
                 }, MAIN);
             } catch (Throwable t) {
                 trigger.setVisibility(View.VISIBLE);
                 busy = false;
                 toast(activity, "Could not copy the screen");
+                listener.onScreen(null);
             }
         }, HIDE_DELAY_MS);
     }
 
-    private static void write(Context context, Bitmap bitmap) {
+    private static void writeScreen(Context context, Bitmap bitmap) {
         new Thread(() -> {
             boolean saved = false;
             try {
@@ -263,7 +291,6 @@ final class InstantsSaver {
             }
             boolean ok = saved;
             MAIN.post(() -> {
-                busy = false;
                 bitmap.recycle();
                 toast(context, ok ? "Saved to Pictures/" + FOLDER : "Could not save the instant");
             });
