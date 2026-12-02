@@ -831,6 +831,10 @@ public final class Settings {
         addRow(context, ghost, "Hide typing indicator", "ghost_typing", Config.getBlocked("ghost_typing", false));
         addRow(context, ghost, "Hide story views", "ghost_story_views", Config.getBlocked("ghost_story_views", false));
         sealGroup(context, ghost);
+
+        LinearLayout screenshots = addSection(context, column, "Screenshots");
+        addRow(context, screenshots, "Allow screenshots everywhere", "allow_screenshots", ScreenCapture.isEnabled());
+        sealGroup(context, screenshots);
     }
 
     private static String privacySummary() {
@@ -839,7 +843,8 @@ public final class Settings {
             if (Config.getBlocked(key, false)) ghost++;
         }
         return (Config.isTelemetryBlocked() ? "Telemetry blocked" : "Telemetry allowed")
-                + (ghost == 0 ? "" : ", ghost mode " + ghost + " of 3");
+                + (ghost == 0 ? "" : ", ghost mode " + ghost + " of 3")
+                + (ScreenCapture.isEnabled() ? ", screenshots allowed" : "");
     }
 
     private static void buildUpdates(Context context, LinearLayout column) {
@@ -1368,6 +1373,9 @@ public final class Settings {
         if (key.equals("block_comments")) return "Hide comment buttons, counts and lists on posts, Reels and stories.";
         if (key.equals("ghost_dm_seen")) {
             return "People don't see when you read their messages. Chats you read stay unread here too.";
+        }
+        if (key.equals("allow_screenshots")) {
+            return "Remove Instagram's screenshot and screen-recording block in chats, stories and other protected screens. Applies after the restart.";
         }
         if (key.equals("ghost_typing")) return "People don't see “typing…” while you write to them.";
         if (key.equals("ghost_story_views")) {
