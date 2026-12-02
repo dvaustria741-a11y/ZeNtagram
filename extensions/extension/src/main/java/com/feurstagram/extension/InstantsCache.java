@@ -13,13 +13,14 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Looks in the app's own cache directories for recently written picture files, as candidates
+ * Looks in the app's own data directories for recently written picture files, as candidates
  * for the instant on screen when its picture was not seen on the network (Instagram shows
  * pictures it already has on disk without downloading them again, which {@link InstantsMedia}
  * cannot see).
  *
- * <p>Instagram's image cache layout is not known here, so nothing is assumed about names or
- * folders: every file in the cache directories that is big enough and whose first bytes say
+ * <p>Instagram's image cache layout is not known here (the probe file of 2026-12-03 showed no
+ * pictures under the cache or external cache folders), so nothing is assumed about names or
+ * folders: every file in the data directories that is big enough and whose first bytes say
  * JPEG, PNG or WebP is a candidate, newest first, and {@link InstantsMatcher} decides which
  * one is on screen. The files are only read, never changed.
  */
@@ -29,11 +30,15 @@ final class InstantsCache {
     private static final int MAX_VISITED = 30_000;
     private static final int MAX_ACCEPTED = 60;
     private static final long MAX_AGE_MS = 14L * 24 * 60 * 60 * 1000;
-    private static final int MAX_LAYOUT_LINES = 200;
+    private static final int MAX_LAYOUT_LINES = 300;
+    private static final int LAYOUT_DEPTH = 3;
+    /** Folders that hold code, settings or databases, never pictures worth saving. */
+    private static final java.util.Set<String> SKIPPED = new java.util.HashSet<>(java.util.Arrays.asList(
+            "databases", "shared_prefs", "lib", "code_cache"));
 
     private InstantsCache() {}
 
-    /** Recent picture files from the cache directories, newest first. Off the main thread. */
+    /** Recent picture files from the data directories, newest first. Off the main thread. */
     static List<InstantsMedia.Item> scan(Context context) {
         List<File> files = new ArrayList<>();
         long now = System.currentTimeMillis();
@@ -58,9 +63,7 @@ final class InstantsCache {
      */
     static String layout(Context context) {
         StringBuilder out = new StringBuilder();
-        List<File> roots = new ArrayList<>(roots(context));
-        roots.add(context.getFilesDir());
-        for (File root : roots) {
+        for (File root : roots(context)) {
             if (root == null) continue;
             out.append(label(context, root)).append('\n');
             ArrayDeque<File> queue = new ArrayDeque<>();
@@ -83,12 +86,13 @@ final class InstantsCache {
                     }
                 }
                 String path = dir.equals(root) ? "." : dir.getAbsolutePath().substring(root.getAbsolutePath().length());
+                path = path.replaceAll("[0-9]{5,}", "<id>");
                 out.append("  ").append(path).append(": files=").append(files).append(" big=").append(big)
                         .append(" newest_min_ago=")
                         .append(newest == 0 ? "-" : String.valueOf((System.currentTimeMillis() - newest) / 60_000L))
                         .append(" subdirs=").append(subdirs.size()).append('\n');
                 lines[0]++;
-                if (relativeDepth(root, dir) < 3) queue.addAll(subdirs);
+                if (relativeDepth(root, dir) < LAYOUT_DEPTH) queue.addAll(subdirs);
             }
         }
         return out.toString();
@@ -96,17 +100,16 @@ final class InstantsCache {
 
     private static List<File> roots(Context context) {
         List<File> roots = new ArrayList<>();
-        File cache = context.getCacheDir();
-        if (cache != null) roots.add(cache);
+        File data = context.getDataDir();
+        if (data != null) roots.add(data);
         File external = context.getExternalCacheDir();
         if (external != null) roots.add(external);
         return roots;
     }
 
     private static String label(Context context, File root) {
-        if (root.equals(context.getCacheDir())) return "cacheDir";
-        if (root.equals(context.getFilesDir())) return "filesDir";
-        return "externalCacheDir";
+        return root.equals(context.getDataDir()) ? "dataDir (cache, files, app_*, no_backup and the rest)"
+                : "externalCacheDir";
     }
 
     private static int relativeDepth(File root, File dir) {
@@ -117,7 +120,7 @@ final class InstantsCache {
 
     private static void collect(File dir, int depth, long now, List<File> out, int[] visited) {
         if (depth > MAX_DEPTH || visited[0] > MAX_VISITED) return;
-        if (dir.getName().equals(InstantsMedia.DIRECTORY)) return; // our own copies
+        if (dir.getName().equals(InstantsMedia.DIRECTORY) || SKIPPED.contains(dir.getName())) return;
         File[] children = dir.listFiles();
         if (children == null) return;
         for (File child : children) {

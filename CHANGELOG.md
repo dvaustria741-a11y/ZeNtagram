@@ -12,7 +12,7 @@ All notable changes to Feurstagram should be documented in this file.
 
 - **Save instants** from other people, in one tap. While you view an instant, a download icon
   appears in the top bar. A tap finds which picture is the one on screen among the full-size
-  pictures Instagram loaded (`InstantsMedia`) and the picture files in its cache directories
+  pictures Instagram loaded (`InstantsMedia`) and the picture files in its app data folder
   (`InstantsCache`), using `InstantsMatcher`, and saves that original file to
   Pictures/Feurstagram. Only if it cannot tell does it show the candidates to pick from.
   The Instants probe file now also lists where the big files are (directory names only).
