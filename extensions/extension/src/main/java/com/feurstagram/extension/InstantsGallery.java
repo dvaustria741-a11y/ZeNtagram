@@ -157,6 +157,21 @@ public final class InstantsGallery {
         scheduleRefresh();
     }
 
+    /**
+     * Arms a photo with a pre-confirmed crop rect from the Position & Crop screen.
+     * The crop fractions are the same format as {@link #setCrop}: fractions of the
+     * source bitmap's width/height. Call on the main thread.
+     */
+    static void setPendingWithCrop(Bitmap bitmap,
+            float left, float top, float right, float bottom) {
+        synchronized (LOCK) {
+            pending = bitmap;
+            pendingCrop = new float[] {left, top, right, bottom};
+        }
+        detachOverlay();
+        scheduleRefresh();
+    }
+
     private static void setCrop(float left, float top, float right, float bottom) {
         synchronized (LOCK) {
             if (pending != null) pendingCrop = new float[] {left, top, right, bottom};
