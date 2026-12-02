@@ -12,6 +12,9 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Fixed
 
+- **Instants gallery photo** now fills the whole viewfinder. The overlay uses the viewfinder's
+  measured position, size and squircle outline instead of a smaller rounded rectangle, so the
+  live preview no longer shows around the picked photo.
 - **Fetch lists automatically** no longer says "Not logged in" on the native app. The fetcher
   now replays the headers of Instagram's own last API request (`SessionCapture`) instead of
   reading WebView cookies the native app does not have. HTTP errors are now reported instead

@@ -17,6 +17,7 @@ import android.hardware.camera2.CameraManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -53,12 +54,15 @@ public final class InstantsGallery {
     private static final int TOP_OFFSET_DP = 8;
     private static final int FALLBACK_STATUS_DP = 24;
 
-    // Uncalibrated viewfinder frame, read from the iOS recording: side margin as a
-    // fraction of the width, top as a fraction of the height, height over width.
-    private static final float FRAME_SIDE = 0.055f;
-    private static final float FRAME_TOP = 0.232f;
-    private static final float FRAME_ASPECT = 0.77f;
-    private static final int FRAME_RADIUS_DP = 32;
+    // Viewfinder frame measured from a 720x1280 screen recording of the live camera
+    // (about 3 px accurate there): left edge at 100 px, top at 275 px, 522 px wide and
+    // 527 px tall. Stored as fractions of the screen. Not calibrated on other phones.
+    private static final float FRAME_LEFT = 100f / 720f;
+    private static final float FRAME_TOP = 275f / 1280f;
+    private static final float FRAME_WIDTH = 522f / 720f;
+    private static final float FRAME_ASPECT = 527f / 522f;
+    // Grown on every side so no edge of the live preview shows past the photo.
+    private static final int FRAME_BLEED_DP = 2;
 
     private static final int MAX_SIDE = 2048;
     private static final long REFRESH_DELAY_MS = 250L;
@@ -365,15 +369,15 @@ public final class InstantsGallery {
         ViewGroup content = activity.findViewById(android.R.id.content);
         if (content == null) return;
         float density = activity.getResources().getDisplayMetrics().density;
-        int contentWidth = content.getWidth() > 0 ? content.getWidth()
-                : activity.getResources().getDisplayMetrics().widthPixels;
-        int contentHeight = content.getHeight() > 0 ? content.getHeight()
-                : activity.getResources().getDisplayMetrics().heightPixels;
-        int width = Math.round(contentWidth * (1f - 2f * FRAME_SIDE));
-        int height = Math.round(width * FRAME_ASPECT);
+        DisplayMetrics screen = new DisplayMetrics();
+        activity.getWindowManager().getDefaultDisplay().getRealMetrics(screen);
+        int[] origin = new int[2];
+        content.getLocationOnScreen(origin);
+        int[] rect = frameRect(screen.widthPixels, screen.heightPixels, origin[0], origin[1],
+                Math.round(FRAME_BLEED_DP * density));
 
         InstantsCropView view = new InstantsCropView(activity, source,
-                Math.round(FRAME_RADIUS_DP * density), new InstantsCropView.Listener() {
+                new InstantsCropView.Listener() {
                     @Override public void onCrop(float left, float top, float right, float bottom) {
                         setCrop(left, top, right, bottom);
                     }
@@ -381,12 +385,24 @@ public final class InstantsGallery {
                         discard();
                     }
                 });
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(width, height,
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(rect[2], rect[3],
                 Gravity.TOP | Gravity.START);
-        params.setMarginStart(Math.round(contentWidth * FRAME_SIDE));
-        params.topMargin = Math.round(contentHeight * FRAME_TOP);
+        params.setMarginStart(rect[0]);
+        params.topMargin = rect[1];
         content.addView(view, params);
         overlay = new WeakReference<>(view);
+    }
+
+    /**
+     * The viewfinder as {left, top, width, height} in the content view's coordinates, grown
+     * by {@code bleed} on every side. Pure: screen size and the content view's screen origin in.
+     */
+    static int[] frameRect(int screenW, int screenH, int contentX, int contentY, int bleed) {
+        int width = Math.round(screenW * FRAME_WIDTH);
+        int height = Math.round(width * FRAME_ASPECT);
+        int left = Math.round(screenW * FRAME_LEFT) - contentX - bleed;
+        int top = Math.round(screenH * FRAME_TOP) - contentY - bleed;
+        return new int[] {left, top, width + 2 * bleed, height + 2 * bleed};
     }
 
     private static void detachOverlay() {

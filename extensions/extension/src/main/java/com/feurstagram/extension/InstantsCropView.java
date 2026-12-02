@@ -5,16 +5,16 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.RectF;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 
 /**
- * The picked photo shown over the Instants viewfinder. Drag to move, pinch to zoom,
- * the round X discards it. Reports the visible part of the photo as fractions of its
- * size, which is what the next shutter press sends.
+ * The picked photo shown in place of the Instants viewfinder. It is clipped to the
+ * viewfinder's own shape and covers it completely, so none of the live preview shows
+ * around it. Drag to move, pinch to zoom, the round X discards it. Reports the visible
+ * part of the photo as fractions of its size, which is what the next shutter press sends.
  */
 final class InstantsCropView extends View {
 
@@ -25,14 +25,20 @@ final class InstantsCropView extends View {
 
     private static final float MAX_ZOOM = 6f;
 
+    // Viewfinder corner radii as fractions of its width, measured from a screen recording of
+    // the live preview: tight at the top, wide at the bottom. Not calibrated on other phones.
+    private static final float TOP_RADIUS = 0.09f;
+    private static final float BOTTOM_RADIUS = 0.32f;
+    // Control-point length of a corner curve, as a fraction of its radius. A circle is 0.5523;
+    // a larger value gives the softer, squircle-like corner the viewfinder has.
+    private static final float CORNER_CONTROL = 0.62f;
+
     private final Bitmap source;
     private final Listener listener;
-    private final float radius;
     private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint chipPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint crossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path clip = new Path();
-    private final RectF bounds = new RectF();
     private final ScaleGestureDetector scaleDetector;
     private final GestureDetector dragDetector;
 
@@ -45,11 +51,10 @@ final class InstantsCropView extends View {
     private float chipCy;
     private boolean chipDown;
 
-    InstantsCropView(Context context, Bitmap source, float radiusPx, Listener listener) {
+    InstantsCropView(Context context, Bitmap source, Listener listener) {
         super(context);
         this.source = source;
         this.listener = listener;
-        this.radius = radiusPx;
         float density = context.getResources().getDisplayMetrics().density;
         chipRadius = 16 * density;
         chipPaint.setColor(0x99000000);
@@ -88,6 +93,25 @@ final class InstantsCropView extends View {
         return source;
     }
 
+    /** The viewfinder outline for a {@code w} by {@code h} box, written into {@code out}. */
+    static void squircle(Path out, float w, float h) {
+        float rt = Math.min(TOP_RADIUS * w, Math.min(w, h) / 2f);
+        float rb = Math.min(BOTTOM_RADIUS * w, Math.min(w, h) / 2f);
+        float kt = CORNER_CONTROL * rt;
+        float kb = CORNER_CONTROL * rb;
+        out.reset();
+        out.moveTo(rt, 0);
+        out.lineTo(w - rt, 0);
+        out.cubicTo(w - rt + kt, 0, w, rt - kt, w, rt);
+        out.lineTo(w, h - rb);
+        out.cubicTo(w, h - rb + kb, w - rb + kb, h, w - rb, h);
+        out.lineTo(rb, h);
+        out.cubicTo(rb - kb, h, 0, h - rb + kb, 0, h - rb);
+        out.lineTo(0, rt);
+        out.cubicTo(0, rt - kt, rt - kt, 0, rt, 0);
+        out.close();
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         super.onSizeChanged(w, h, oldW, oldH);
@@ -96,9 +120,7 @@ final class InstantsCropView extends View {
         scale = cover;
         tx = (w - source.getWidth() * scale) / 2f;
         ty = (h - source.getHeight() * scale) / 2f;
-        bounds.set(0, 0, w, h);
-        clip.reset();
-        clip.addRoundRect(bounds, radius, radius, Path.Direction.CW);
+        squircle(clip, w, h);
         float margin = chipRadius / 2f;
         chipCx = w - chipRadius - margin;
         chipCy = chipRadius + margin;
