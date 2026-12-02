@@ -18,7 +18,8 @@ All notable changes to Feurstagram should be documented in this file.
   The Instants probe file now also lists where the big files are (directory names only).
 - **Instants probe** (Settings → Privacy, off by default). While on, writes a list of every request path and the structure of
   Instagram's JSON responses (keys, types, link hosts, query parameter names; no values) to a
-  text file in Downloads, to find where other people's instants carry their full-size file.
+  text file in Downloads, to find where other people's instants carry their full-size file. It also
+  describes the structure of the notes in Instagram's local notes database (`NotesDbProbe`).
 
 ### Fixed
 

@@ -72,6 +72,8 @@ final class InstantsProbe {
     private static boolean truncated;
     private static int session;
     private static String layoutText;
+    private static String notesText;
+    private static long notesAt;
 
     private InstantsProbe() {}
 
@@ -189,6 +191,9 @@ final class InstantsProbe {
         if (layoutText != null) {
             out.append("\n## Cache layout (directories only)\n").append(layoutText);
         }
+        if (notesText != null) {
+            out.append("\n## Notes database (structure only)\n").append(notesText);
+        }
         return out.append('\n').append(content).toString();
     }
 
@@ -201,13 +206,39 @@ final class InstantsProbe {
             truncated = false;
             session++;
             layoutText = null;
+            notesText = null;
+            notesAt = 0;
             SAMPLES.clear();
             REQUESTS.clear();
         }
     }
 
+    // Called with LOCK held. At most every 15 seconds, re-reads the notes database in the background.
+    private static void refreshNotes() {
+        long now = System.currentTimeMillis();
+        if (now - notesAt < 15_000L) return;
+        notesAt = now;
+        Context context = Config.getAppContext();
+        if (context == null) return;
+        final int owner = session;
+        new Thread(() -> {
+            String text;
+            try {
+                text = NotesDbProbe.describe(context);
+            } catch (Throwable t) {
+                text = "(failed)\n";
+            }
+            synchronized (LOCK) {
+                if (owner != session) return;
+                notesText = text;
+                scheduleFlush();
+            }
+        }, "feurstagram-probe-notes").start();
+    }
+
     // Called with LOCK held.
     private static void scheduleFlush() {
+        refreshNotes();
         if (flushScheduled) return;
         flushScheduled = true;
         MAIN.postDelayed(() -> {
