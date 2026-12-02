@@ -15,6 +15,12 @@ import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -23,16 +29,12 @@ import java.util.regex.Pattern;
  * Actively fetches the followers and following lists from Instagram's private
  * API using the session already established in-app — no manual scrolling needed.
  *
- * <h3>Cookie extraction</h3>
- * Instagram authenticates its own API calls via two cookies: {@code sessionid}
- * and {@code csrftoken}. Both are written to the system {@link CookieManager}
- * when the user logs in through Instagram's WebView-based login flow. We read
- * them from there for the domain {@code i.instagram.com}, which is the hostname
- * the private API lives on.
- *
- * <h3>User-ID extraction</h3>
- * The numeric user ID is embedded in the {@code ds_user_id} cookie, also set
- * by Instagram's login flow on the same domain.
+ * <h3>Session</h3>
+ * The native app authenticates with an {@code Authorization} header, not WebView
+ * cookies. {@link SessionCapture} keeps the headers of the app's own last API request
+ * and they are replayed here, so the fetch looks like the app's own traffic. Only if
+ * nothing was captured are the WebView cookies ({@code sessionid}, {@code csrftoken},
+ * {@code ds_user_id}) tried, which exist for web-based logins only.
  *
  * <h3>Pagination</h3>
  * Each page carries a {@code next_max_id} cursor. We re-use the same response
@@ -61,6 +63,11 @@ public final class FollowListsFetcher {
     private static final Pattern DS_USER = Pattern.compile("(?:^|;)\\s*ds_user_id=([^;]+)");
     private static final Pattern SESSIONID  = Pattern.compile("(?:^|;)\\s*sessionid=([^;]+)");
     private static final Pattern CSRF       = Pattern.compile("(?:^|;)\\s*csrftoken=([^;]+)");
+
+    /** Headers of a captured request that must not be replayed on this GET. */
+    private static final Set<String> SKIPPED_HEADERS = new HashSet<>(Arrays.asList(
+            "host", "content-length", "content-type", "content-encoding", "accept-encoding",
+            "transfer-encoding", "connection", "expect"));
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -96,15 +103,16 @@ public final class FollowListsFetcher {
 
     private static void run(Context context) {
         try {
-            Cookies cookies = readCookies();
-            if (cookies == null) {
-                postToast(context, "Not logged in to Instagram — open it first.");
+            Auth auth = readAuth();
+            if (auth == null) {
+                postToast(context, "No Instagram session captured yet. Scroll your feed or open a "
+                        + "chat once, then tap Fetch again.");
                 return;
             }
             postToast(context, "Fetching your follow lists…");
 
-            fetchList(cookies, true);   // followers
-            fetchList(cookies, false);  // following
+            fetchList(auth, true);   // followers
+            fetchList(auth, false);  // following
 
             postToast(context, "Done \u2014 tap \"Not following back\" to see the result.");
         } catch (InterruptedException e) {
@@ -121,7 +129,7 @@ public final class FollowListsFetcher {
      * Fetches one complete list (followers or following) page by page and
      * feeds each page to {@link FollowLists#onList}.
      */
-    private static void fetchList(Cookies cookies, boolean followers)
+    private static void fetchList(Auth auth, boolean followers)
             throws IOException, InterruptedException {
 
         String kind = followers ? "followers" : "following";
@@ -129,12 +137,11 @@ public final class FollowListsFetcher {
         int page = 0;
 
         while (page < MAX_PAGES) {
-            String path = "/api/v1/friendships/" + cookies.userId + "/" + kind + "/";
+            String path = "/api/v1/friendships/" + auth.userId + "/" + kind + "/";
             String query = "count=" + PAGE_SIZE + (maxId.isEmpty() ? "" : "&max_id=" + maxId);
             String urlStr = API_HOST + path + "?" + query;
 
-            byte[] body = get(urlStr, cookies);
-            if (body == null) break;
+            byte[] body = get(urlStr, auth);
 
             // Build the URI that FollowLists.isList() and onList() expect.
             // The first page has no max_id; subsequent ones carry it so
@@ -161,37 +168,32 @@ public final class FollowListsFetcher {
     // HTTP
     // -------------------------------------------------------------------------
 
-    private static byte[] get(String urlStr, Cookies cookies) throws IOException {
+    private static byte[] get(String urlStr, Auth auth) throws IOException, InterruptedException {
         URL url = new URL(urlStr);
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         try {
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
-            // Instagram requires these headers to treat the request as an in-app API call.
-            conn.setRequestProperty("Cookie", cookies.cookieHeader);
-            conn.setRequestProperty("X-CSRFToken", cookies.csrfToken);
-            conn.setRequestProperty("X-IG-App-ID", "936619743392459");
-            conn.setRequestProperty("X-IG-WWW-Claim", "0");
-            conn.setRequestProperty("X-Requested-With", "XMLHttpRequest");
-            conn.setRequestProperty("User-Agent",
-                    "Instagram 457.0.0.55.73 Android (28/9; 420dpi; 1080x2340; samsung; SM-G991B; o1s; exynos2100; en_US; 386314284)");
-            conn.setRequestProperty("Accept", "*/*");
-            conn.setRequestProperty("Accept-Language", "en-US");
-            conn.setRequestProperty("Connection", "keep-alive");
+            for (Map.Entry<String, String> header : auth.headers.entrySet()) {
+                if (!SKIPPED_HEADERS.contains(header.getKey().toLowerCase(Locale.ROOT))) {
+                    conn.setRequestProperty(header.getKey(), header.getValue());
+                }
+            }
+            // The body is read as plain bytes, so ask for an uncompressed one.
+            conn.setRequestProperty("Accept-Encoding", "identity");
 
             int status = conn.getResponseCode();
             if (status == 429) {
-                // Rate limited — back off and retry once
                 Thread.sleep(5_000L);
-                return null;
+                throw new IOException("Rate limited (HTTP 429), try again later");
             }
-            if (status < 200 || status >= 300) return null;
+            if (status == 401 || status == 403) {
+                throw new IOException("Instagram refused the session (HTTP " + status + ")");
+            }
+            if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
 
             return readStream(conn.getInputStream());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return null;
         } finally {
             conn.disconnect();
         }
@@ -206,10 +208,20 @@ public final class FollowListsFetcher {
     }
 
     // -------------------------------------------------------------------------
-    // Cookie extraction
+    // Session
     // -------------------------------------------------------------------------
 
-    private static Cookies readCookies() {
+    /**
+     * The headers of Instagram's own last API request when one was captured; otherwise the
+     * WebView cookies, which only exist for web-based logins.
+     */
+    private static Auth readAuth() {
+        SessionCapture.Session session = SessionCapture.latest();
+        if (session != null) return new Auth(session.userId, session.headers);
+        return readCookies();
+    }
+
+    private static Auth readCookies() {
         CookieManager cm = CookieManager.getInstance();
         // Instagram sets cookies on both domains; try both.
         String raw = cm.getCookie(COOKIE_DOMAIN);
@@ -222,9 +234,17 @@ public final class FollowListsFetcher {
 
         if (userId == null || session == null || csrf == null) return null;
 
-        // Reconstruct a minimal cookie header with just the required fields.
-        String header = "sessionid=" + session + "; csrftoken=" + csrf + "; ds_user_id=" + userId;
-        return new Cookies(userId, csrf, header);
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Cookie", "sessionid=" + session + "; csrftoken=" + csrf + "; ds_user_id=" + userId);
+        headers.put("X-CSRFToken", csrf);
+        headers.put("X-IG-App-ID", "936619743392459");
+        headers.put("X-IG-WWW-Claim", "0");
+        headers.put("X-Requested-With", "XMLHttpRequest");
+        headers.put("User-Agent",
+                "Instagram 457.0.0.55.73 Android (28/9; 420dpi; 1080x2340; samsung; SM-G991B; o1s; exynos2100; en_US; 386314284)");
+        headers.put("Accept", "*/*");
+        headers.put("Accept-Language", "en-US");
+        return new Auth(userId, headers);
     }
 
     private static String group1(Matcher m) {
@@ -259,14 +279,12 @@ public final class FollowListsFetcher {
         return m != null && m.length() <= 80 ? m : t.getClass().getSimpleName();
     }
 
-    private static final class Cookies {
+    private static final class Auth {
         final String userId;
-        final String csrfToken;
-        final String cookieHeader;
-        Cookies(String userId, String csrfToken, String cookieHeader) {
+        final Map<String, String> headers;
+        Auth(String userId, Map<String, String> headers) {
             this.userId = userId;
-            this.csrfToken = csrfToken;
-            this.cookieHeader = cookieHeader;
+            this.headers = headers;
         }
     }
 }

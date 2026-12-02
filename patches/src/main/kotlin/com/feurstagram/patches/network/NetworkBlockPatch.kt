@@ -19,6 +19,7 @@ import com.feurstagram.patches.shared.Constants.EXTENSION
 
 private const val BLOCK_CLASS = "Lcom/feurstagram/extension/Block;"
 private const val RESPONSE_CLASS = "Lcom/feurstagram/extension/ResponseFilter;"
+private const val SESSION_CLASS = "Lcom/feurstagram/extension/SessionCapture;"
 
 // This dispatcher receives body bytes after Tigon has downloaded them. Match
 // its diagnostic marker and signature, then resolve the other lifecycle calls
@@ -67,11 +68,20 @@ val networkBlockPatch = bytecodePatch(
             // observer right after it. It never throws or changes the request.
             val uriLoad = instructions.first { it.isUriLoad() }
             val uriRegister = (uriLoad as OneRegisterInstruction).registerA
+            val requestRegister = (uriLoad as TwoRegisterInstruction).registerB
+            val uriIndex = uriLoad.location.index
 
             addInstructions(
-                uriLoad.location.index + 1,
+                uriIndex + 1,
                 "invoke-static/range { v$uriRegister .. v$uriRegister }, " +
                     "$BLOCK_CLASS->onRequest(Ljava/net/URI;)V",
+            )
+            // Before the load, while the request object is still in its register (the
+            // load may overwrite it). Only remembers the request's headers; never throws.
+            addInstructions(
+                uriIndex,
+                "invoke-static/range { v$requestRegister .. v$requestRegister }, " +
+                    "$SESSION_CLASS->onRequest(Ljava/lang/Object;)V",
             )
         }
 

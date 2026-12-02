@@ -4,7 +4,18 @@ All notable changes to Feurstagram should be documented in this file.
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- **Allow screenshots everywhere** (Settings → Privacy, off by default). `ScreenshotBypassPatch`
+  reroutes every `Window.setFlags`, `Window.addFlags` and `SurfaceView.setSecure` call in
+  Instagram to `ScreenCapture`, which drops `FLAG_SECURE` while the setting is on.
+
+### Fixed
+
+- **Fetch lists automatically** no longer says "Not logged in" on the native app. The fetcher
+  now replays the headers of Instagram's own last API request (`SessionCapture`) instead of
+  reading WebView cookies the native app does not have. HTTP errors are now reported instead
+  of ending the fetch silently.
 
 ## v457-0-0-55-73
 
