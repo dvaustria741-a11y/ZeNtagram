@@ -65,10 +65,18 @@ jobs:
       - name: Build and patch
         env:
           GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GPR_TOKEN != '' && secrets.GPR_TOKEN || github.token }}
+          # GPR_TOKEN must be a PAT with read:packages for MorpheApp/registry.
+          # github.token cannot read cross-org GitHub Packages; passing it as the
+          # Gradle credential causes "plugin not found" for app.morphe.patches.
+          GPR_TOKEN: ${{ secrets.GPR_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
           CLONE: ${{ inputs.clone }}
         run: |
           set -euo pipefail
+          if [ -z "$GPR_TOKEN" ]; then
+            echo "::error::GPR_TOKEN secret is not set. Add a PAT with read:packages scope as GPR_TOKEN in repo Settings → Secrets."
+            exit 1
+          fi
           ARGS=()
           [ "$CLONE" = "true" ] && ARGS+=(--clone)
           chmod +x build.sh gradlew
