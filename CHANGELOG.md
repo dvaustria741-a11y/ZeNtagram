@@ -10,6 +10,11 @@ All notable changes to Feurstagram should be documented in this file.
   reroutes every `Window.setFlags`, `Window.addFlags` and `SurfaceView.setSecure` call in
   Instagram to `ScreenCapture`, which drops `FLAG_SECURE` while the setting is on.
 
+- **Save instants** from other people. While you view an instant, a download icon appears
+  where the gallery icon sits on the camera screen. A tap captures the Instants window
+  (`InstantsSaver`, via `PixelCopy`) and saves it to Pictures/Feurstagram. It is a screen
+  capture at screen resolution, not the original file.
+
 ### Fixed
 
 - **Instants gallery photo** now fills the whole viewfinder. The overlay uses the viewfinder's

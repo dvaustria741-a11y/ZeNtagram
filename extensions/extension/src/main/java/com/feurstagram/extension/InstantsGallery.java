@@ -301,10 +301,16 @@ public final class InstantsGallery {
 
     private static void refresh() {
         Activity activity = Activities.latest();
-        boolean show = cameraOpen && cameraInUse() && activity != null
+        boolean usable = cameraOpen && activity != null
                 && !(activity instanceof InstantsPickerActivity) && Activities.isUsable(activity);
+        // Another Instants screen (the viewer) on top: composed camera screen, camera unbound.
+        boolean viewing = usable && cameraCallback != null && busyCameras.isEmpty();
+        InstantsSaver.sync(viewing ? activity : null);
+        boolean show = usable && cameraInUse();
         if (!show) {
-            detachAll();
+            // Not detachAll(): that would also remove the saver button synced just above.
+            detach();
+            detachOverlay();
             return;
         }
         attach(activity);
@@ -331,6 +337,12 @@ public final class InstantsGallery {
         view.setPadding(iconPad, iconPad, iconPad, iconPad);
         button = new WeakReference<>(view);
 
+        content.addView(view, topBarParams(activity, content));
+    }
+
+    /** Placement of a top-bar button: left of the grid icon, below the status bar. */
+    static FrameLayout.LayoutParams topBarParams(Activity activity, ViewGroup content) {
+        float density = activity.getResources().getDisplayMetrics().density;
         int size = Math.round(BUTTON_DP * density);
         int contentWidth = content.getWidth() > 0 ? content.getWidth()
                 : activity.getResources().getDisplayMetrics().widthPixels;
@@ -338,7 +350,7 @@ public final class InstantsGallery {
                 Gravity.TOP | Gravity.END);
         params.setMarginEnd(Math.round(contentWidth * END_FRACTION));
         params.topMargin = topInset(content, density) + Math.round(TOP_OFFSET_DP * density);
-        content.addView(view, params);
+        return params;
     }
 
     // Distance from the top of the content view down to below the status bar.
@@ -413,6 +425,7 @@ public final class InstantsGallery {
     }
 
     private static void detachAll() {
+        InstantsSaver.detach();
         detach();
         detachOverlay();
     }
