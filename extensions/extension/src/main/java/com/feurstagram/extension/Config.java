@@ -501,6 +501,40 @@ public final class Config {
         if (prefs != null) prefs.edit().putBoolean("official_account_follow_clicked", true).commit();
     }
 
+    // --- Fake location -------------------------------------------------------
+
+    /** Default fallback coordinates (Null Island — 0°N 0°E). */
+    private static final double DEFAULT_LAT = 0.0;
+    private static final double DEFAULT_LNG = 0.0;
+
+    /** Whether Instagram's location reads are replaced with a fake fix. */
+    public static boolean isFakeLocationEnabled() {
+        return getBlocked("fake_location_enabled", false);
+    }
+
+    /** Stored latitude for the fake fix, or 0.0 if never set. */
+    public static double getFakeLat() {
+        // SharedPreferences has no native double: store as a raw long bit pattern.
+        long bits = getLong("fake_location_lat", Double.doubleToRawLongBits(DEFAULT_LAT));
+        return Double.longBitsToDouble(bits);
+    }
+
+    /** Stored longitude for the fake fix, or 0.0 if never set. */
+    public static double getFakeLng() {
+        long bits = getLong("fake_location_lng", Double.doubleToRawLongBits(DEFAULT_LNG));
+        return Double.longBitsToDouble(bits);
+    }
+
+    public static void setFakeLat(double lat) {
+        putLong("fake_location_lat", Double.doubleToRawLongBits(lat));
+    }
+
+    public static void setFakeLng(double lng) {
+        putLong("fake_location_lng", Double.doubleToRawLongBits(lng));
+    }
+
+    // -------------------------------------------------------------------------
+
     public static void setNeedsRestart() { sNeedsRestart = true; }
 
     public static boolean isRestartPending() { return sNeedsRestart; }

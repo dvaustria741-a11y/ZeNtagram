@@ -25,7 +25,11 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.AccelerateInterpolator;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -839,6 +843,14 @@ public final class Settings {
         LinearLayout probe = addSection(context, column, "Instants probe");
         addRow(context, probe, "Record response structure", "instants_probe", InstantsProbe.isEnabled());
         sealGroup(context, probe);
+
+        LinearLayout fakeLocGroup = addSection(context, column, "Fake location");
+        addRow(context, fakeLocGroup, "Spoof GPS location", "fake_location_enabled", Config.isFakeLocationEnabled());
+        addCoordinateRow(context, fakeLocGroup, "Latitude",
+                Config.getFakeLat(), Config::setFakeLat);
+        addCoordinateRow(context, fakeLocGroup, "Longitude",
+                Config.getFakeLng(), Config::setFakeLng);
+        sealGroup(context, fakeLocGroup);
     }
 
     private static String privacySummary() {
@@ -846,9 +858,13 @@ public final class Settings {
         for (String key : new String[] {"ghost_dm_seen", "ghost_typing", "ghost_story_views"}) {
             if (Config.getBlocked(key, false)) ghost++;
         }
-        return (Config.isTelemetryBlocked() ? "Telemetry blocked" : "Telemetry allowed")
+        String base = (Config.isTelemetryBlocked() ? "Telemetry blocked" : "Telemetry allowed")
                 + (ghost == 0 ? "" : ", ghost mode " + ghost + " of 3")
                 + (ScreenCapture.isEnabled() ? ", screenshots allowed" : "");
+        if (Config.isFakeLocationEnabled()) {
+            base += ", location spoofed";
+        }
+        return base;
     }
 
     private static void buildUpdates(Context context, LinearLayout column) {
@@ -1331,6 +1347,81 @@ public final class Settings {
         return row;
     }
 
+    // --- Coordinate input row -------------------------------------------------
+
+    /**
+     * A settings row with a numeric {@link EditText} instead of a toggle. Used
+     * for latitude and longitude inputs in the fake-location section.
+     *
+     * @param setter called with the parsed double whenever the field loses focus
+     *               or the user presses the Done key on the soft keyboard.
+     */
+    private static void addCoordinateRow(Context context, LinearLayout parent,
+                                          String label, double currentValue,
+                                          java.util.function.DoubleConsumer setter) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        int ph = dp(context, 16);
+        int pv = dp(context, 14);
+        row.setPadding(ph, pv, ph, pv);
+        row.setMinimumHeight(dp(context, 56));
+
+        TextView labelView = new TextView(context);
+        labelView.setText(label);
+        labelView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+        labelView.setTextColor(ON_SURFACE);
+        labelView.setTypeface(android.graphics.Typeface.DEFAULT);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        row.addView(labelView, labelLp);
+
+        EditText field = new EditText(context);
+        field.setInputType(InputType.TYPE_CLASS_NUMBER
+                | InputType.TYPE_NUMBER_FLAG_SIGNED
+                | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        field.setText(String.valueOf(currentValue));
+        field.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+        field.setTextColor(ON_SURFACE_VARIANT);
+        field.setHintTextColor(OUTLINE);
+        field.setHint("0.0");
+        field.setBackground(null);
+        field.setTextAlignment(android.view.View.TEXT_ALIGNMENT_TEXT_END);
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        field.setSingleLine(true);
+        LinearLayout.LayoutParams fieldLp = new LinearLayout.LayoutParams(
+                dp(context, 120), LinearLayout.LayoutParams.WRAP_CONTENT);
+        row.addView(field, fieldLp);
+
+        android.view.View.OnFocusChangeListener commit = (v, hasFocus) -> {
+            if (!hasFocus) {
+                try {
+                    double val = Double.parseDouble(field.getText().toString().trim());
+                    setter.accept(val);
+                    Config.setNeedsRestart();
+                } catch (NumberFormatException ignored) {
+                    // keep the old value; don't crash
+                }
+            }
+        };
+        field.setOnFocusChangeListener(commit);
+        field.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                field.clearFocus();
+                android.view.inputmethod.InputMethodManager imm =
+                        (android.view.inputmethod.InputMethodManager)
+                                context.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.hideSoftInputFromWindow(field.getWindowToken(), 0);
+                return true;
+            }
+            return false;
+        });
+
+        parent.addView(row);
+    }
+
+    // -------------------------------------------------------------------------
+
     private static void addRow(Context context, LinearLayout parent, String label, String key, boolean value) {
         addRow(context, parent, label, key, value, null);
     }
@@ -1407,6 +1498,9 @@ public final class Settings {
             return "Show this icon in the navigation bar. These settings open from the Feurstagram icon at the top of your profile, or by long-pressing the first icon.";
         }
         if (key.startsWith("nav_show_")) return "Show this icon in the navigation bar.";
+        if (key.equals("fake_location_enabled")) {
+            return "Replace every GPS fix Instagram reads with the coordinates below. Affects the location tag, map view and any feature that calls getLastKnownLocation.";
+        }
         return "Hide this surface in Instagram.";
     }
 
