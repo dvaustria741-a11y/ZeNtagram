@@ -11,10 +11,9 @@ All notable changes to Feurstagram should be documented in this file.
   Instagram to `ScreenCapture`, which drops `FLAG_SECURE` while the setting is on.
 
 - **Save instants** from other people. While you view an instant, a download icon appears
-  where the gallery icon sits on the camera screen. A tap captures the Instants window
-  (`InstantsSaver`, via `PixelCopy`) and saves it to Pictures/Feurstagram. It is a screen
-  capture at screen resolution, not the original file.
-
+  where the gallery icon sits on the camera screen. A tap shows the last full-size pictures
+  Instagram loaded (`InstantsMedia`) and saves the one you pick as the original file to
+  Pictures/Feurstagram. "Screen capture" (`PixelCopy`) is the fallback.
 - **Instants probe** (Settings → Privacy, off by default). While on, writes a list of every request path and the structure of
   Instagram's JSON responses (keys, types, link hosts, query parameter names; no values) to a
   text file in Downloads, to find where other people's instants carry their full-size file.

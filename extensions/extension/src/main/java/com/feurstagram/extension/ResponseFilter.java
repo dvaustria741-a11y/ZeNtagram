@@ -31,11 +31,13 @@ public final class ResponseFilter {
         boolean openedReel = uri != null && Block.isOpenedReel(uri);
         boolean followList = status >= 200 && status < 300 && FollowLists.isList(uri);
         boolean probe = status >= 200 && status < 300 && InstantsProbe.wants(uri);
-        if (hide || capture || openedReel || followList || probe || DebugBridge.isNetworkTraceEnabled()) {
+        boolean media = InstantsMedia.wants(uri, status);
+        if (hide || capture || openedReel || followList || probe || media || DebugBridge.isNetworkTraceEnabled()) {
             State state = new State(uri, status, hide);
             state.uri = uri;
             if (followList) state.followList = new java.io.ByteArrayOutputStream();
             if (probe) state.probe = new java.io.ByteArrayOutputStream();
+            if (media) state.media = new java.io.ByteArrayOutputStream();
             state.waitForOpenedReel = hide && Block.isReelChaining(uri);
             if (capture) state.capture = new java.io.ByteArrayOutputStream();
             RESPONSES.put(dispatcher, state);
@@ -76,6 +78,16 @@ public final class ResponseFilter {
                 state.probe.write(chunk, 0, chunk.length);
             }
         }
+        if (state.media != null) {
+            if (state.media.size() + body.remaining() > InstantsMedia.bodyLimit()) {
+                state.media = null;
+            } else {
+                ByteBuffer copy = body.duplicate();
+                byte[] chunk = new byte[copy.remaining()];
+                copy.get(chunk);
+                state.media.write(chunk, 0, chunk.length);
+            }
+        }
         ByteBuffer delivered = state.filter == null ? body : state.filter.filter(body);
         state.delivered += delivered.remaining();
         return delivered;
@@ -93,6 +105,9 @@ public final class ResponseFilter {
             } catch (Throwable ignored) {
                 // reading the lists must never touch the response
             }
+        }
+        if (state != null && state.media != null && "complete".equals(event)) {
+            InstantsMedia.add(state.uri, state.media.toByteArray());
         }
         if (state != null && state.probe != null && "complete".equals(event)) {
             InstantsProbe.record(state.uri, state.status, state.probe.toByteArray());
@@ -118,6 +133,7 @@ public final class ResponseFilter {
         java.io.ByteArrayOutputStream capture;
         java.io.ByteArrayOutputStream followList;
         java.io.ByteArrayOutputStream probe;
+        java.io.ByteArrayOutputStream media;
         URI uri;
         boolean waitForOpenedReel;
         State(URI uri, int status, boolean hide) {

@@ -1,10 +1,12 @@
 package com.feurstagram.extension;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
@@ -21,13 +23,18 @@ import android.view.PixelCopy;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.Toast;
 
+import java.io.FileInputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.ref.WeakReference;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -35,11 +42,12 @@ import java.util.Locale;
  *
  * <p>It is shown while an Instants screen is on top of the camera screen without the camera
  * being in use, which is how {@link InstantsGallery} tells the viewer apart (see there). A tap
- * copies the pixels of the Instants window with {@link PixelCopy}, with the button hidden for
- * the copy, and writes them to Pictures/Feurstagram. It is a screen capture, so the result has
- * the screen's resolution and includes whatever else is on screen; it does not fetch the
- * original file from Instagram. A protected window may copy as black: turn on
- * "Allow screenshots everywhere" in Settings → Privacy and restart.
+ * opens a row of the last full-size pictures Instagram loaded ({@link InstantsMedia}); picking
+ * one writes the original file to Pictures/Feurstagram. If none were kept, or "Screen capture"
+ * is chosen, the pixels of the Instants window are copied with {@link PixelCopy} instead, with
+ * the button hidden for the copy. A screen capture has the screen's resolution and includes
+ * whatever else is on screen. A protected window may copy as black: turn on "Allow screenshots
+ * everywhere" in Settings → Privacy and restart.
  */
 final class InstantsSaver {
 
@@ -71,7 +79,7 @@ final class InstantsSaver {
         view.setImageDrawable(new SaveIcon());
         int pad = Math.round(8 * density);
         view.setPadding(pad, pad, pad, pad);
-        view.setOnClickListener(v -> capture(activity, v));
+        view.setOnClickListener(v -> onTap(activity, v));
         button = new WeakReference<>(view);
         content.addView(view, InstantsGallery.topBarParams(activity, content));
     }
@@ -82,6 +90,115 @@ final class InstantsSaver {
         if (view != null && view.getParent() instanceof ViewGroup) {
             ((ViewGroup) view.getParent()).removeView(view);
         }
+    }
+
+    private static void onTap(Activity activity, View trigger) {
+        List<InstantsMedia.Item> items = InstantsMedia.recent();
+        if (items.isEmpty()) {
+            capture(activity, trigger);
+            return;
+        }
+        showChooser(activity, trigger, items);
+    }
+
+    private static void showChooser(Activity activity, View trigger, List<InstantsMedia.Item> items) {
+        float density = activity.getResources().getDisplayMetrics().density;
+        int width = Math.round(110 * density);
+        int height = Math.round(150 * density);
+        int gap = Math.round(6 * density);
+
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(gap, gap, gap, gap);
+        HorizontalScrollView scroll = new HorizontalScrollView(activity);
+        scroll.addView(row);
+
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle("Save which instant?")
+                .setView(scroll)
+                .setNeutralButton("Screen capture", (d, which) -> capture(activity, trigger))
+                .setNegativeButton("Cancel", null)
+                .create();
+
+        ImageView[] cells = new ImageView[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            InstantsMedia.Item item = items.get(i);
+            ImageView cell = new ImageView(activity);
+            cell.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            cell.setBackgroundColor(0x33888888);
+            cell.setOnClickListener(v -> {
+                dialog.dismiss();
+                saveOriginal(activity.getApplicationContext(), item);
+            });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, height);
+            params.setMargins(gap, 0, gap, 0);
+            row.addView(cell, params);
+            cells[i] = cell;
+        }
+        dialog.show();
+
+        new Thread(() -> {
+            for (int i = 0; i < items.size(); i++) {
+                Bitmap thumbnail = decodeThumbnail(items.get(i), Math.round(160 * density));
+                ImageView cell = cells[i];
+                if (thumbnail != null) MAIN.post(() -> cell.setImageBitmap(thumbnail));
+            }
+        }, "feurstagram-instant-thumbs").start();
+    }
+
+    private static Bitmap decodeThumbnail(InstantsMedia.Item item, int target) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(item.file.getPath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, target);
+            return BitmapFactory.decodeFile(item.file.getPath(), options);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static void saveOriginal(Context context, InstantsMedia.Item item) {
+        if (Build.VERSION.SDK_INT < 29) {
+            toast(context, "Saving instants needs Android 10 or newer");
+            return;
+        }
+        new Thread(() -> {
+            boolean saved = false;
+            try {
+                ContentResolver resolver = context.getContentResolver();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName(System.currentTimeMillis(), item.extension));
+                values.put(MediaStore.Images.Media.MIME_TYPE, item.mime());
+                values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/" + FOLDER);
+                values.put(MediaStore.Images.Media.IS_PENDING, 1);
+                Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri != null) {
+                    try (InputStream in = new FileInputStream(item.file);
+                         OutputStream out = resolver.openOutputStream(uri)) {
+                        if (out != null) {
+                            byte[] buffer = new byte[16 * 1024];
+                            int n;
+                            while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                            saved = true;
+                        }
+                    }
+                    if (saved) {
+                        values.clear();
+                        values.put(MediaStore.Images.Media.IS_PENDING, 0);
+                        resolver.update(uri, values, null, null);
+                    } else {
+                        resolver.delete(uri, null, null);
+                    }
+                }
+            } catch (Throwable ignored) {
+                saved = false;
+            }
+            boolean ok = saved;
+            MAIN.post(() -> toast(context, ok ? "Saved original to Pictures/" + FOLDER : "Could not save the instant"));
+        }, "feurstagram-instant-save-original").start();
     }
 
     private static void capture(Activity activity, View trigger) {
@@ -124,7 +241,7 @@ final class InstantsSaver {
             try {
                 ContentResolver resolver = context.getContentResolver();
                 ContentValues values = new ContentValues();
-                values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName(System.currentTimeMillis()));
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, fileName(System.currentTimeMillis(), "png"));
                 values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
                 values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/" + FOLDER);
                 values.put(MediaStore.Images.Media.IS_PENDING, 1);
@@ -153,9 +270,16 @@ final class InstantsSaver {
         }, "feurstagram-instant-save").start();
     }
 
-    /** File name for a capture taken at {@code millis}. Pure. */
-    static String fileName(long millis) {
-        return "Instant_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(new Date(millis)) + ".png";
+    /** File name for a picture saved at {@code millis}. Pure. */
+    static String fileName(long millis, String extension) {
+        return "Instant_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(new Date(millis)) + "." + extension;
+    }
+
+    /** Power-of-two decode factor that keeps both sides at or above {@code target}. Pure. */
+    static int sampleSize(int width, int height, int target) {
+        int sample = 1;
+        while (width / (sample * 2) >= target && height / (sample * 2) >= target) sample *= 2;
+        return sample;
     }
 
     private static void toast(Context context, String message) {

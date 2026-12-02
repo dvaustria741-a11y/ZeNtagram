@@ -76,7 +76,7 @@ public final class InstantsGallery {
     private static float[] pendingCrop;
 
     // Main thread only
-    private static boolean cameraOpen;
+    private static volatile boolean cameraOpen;
     private static boolean lifecycleRegistered;
     private static CameraManager.AvailabilityCallback cameraCallback;
     private static final Set<String> busyCameras = new HashSet<>();
@@ -297,6 +297,11 @@ public final class InstantsGallery {
     private static void scheduleRefresh() {
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH, REFRESH_DELAY_MS);
+    }
+
+    /** Whether the Instants camera screen is composed, which includes the viewer on top of it. Any thread. */
+    static boolean isInstantsOpen() {
+        return cameraOpen;
     }
 
     private static void refresh() {
