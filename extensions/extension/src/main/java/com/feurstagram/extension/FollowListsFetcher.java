@@ -106,7 +106,7 @@ public final class FollowListsFetcher {
             fetchList(cookies, true);   // followers
             fetchList(cookies, false);  // following
 
-            postToast(context, "Done — tap "Not following back" to see the result.");
+            postToast(context, "Done \u2014 tap \"Not following back\" to see the result.");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             postToast(context, "Fetch interrupted.");
