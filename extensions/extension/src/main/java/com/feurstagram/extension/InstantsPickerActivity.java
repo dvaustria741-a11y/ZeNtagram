@@ -6,36 +6,25 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
 import android.graphics.Matrix;
-import android.graphics.drawable.GradientDrawable;
 import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.Gravity;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.FrameLayout;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.IOException;
 import java.io.InputStream;
 
 /**
- * Relay for {@link InstantsGallery}: opens the system photo picker, shows the chosen
- * photo full screen with Cancel and Use, and arms it only when the user taps Use.
- * Declared by the Instants gallery patch.
+ * Translucent relay for {@link InstantsGallery}: opens the system photo picker,
+ * decodes the chosen photo and arms it. The photo is then shown over the Instants
+ * viewfinder by InstantsGallery. Declared by the Instants gallery patch.
  */
 public final class InstantsPickerActivity extends Activity {
 
     private static final int REQUEST_PICK = 4711;
-
-    private Bitmap preview;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -74,82 +63,16 @@ public final class InstantsPickerActivity extends Activity {
             }
             final Bitmap result = bitmap;
             main.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
                 if (result == null) {
                     Toast.makeText(app, "Could not read that photo", Toast.LENGTH_SHORT).show();
-                    finish();
                 } else {
-                    showPreview(result);
+                    InstantsGallery.setPending(result);
+                    Toast.makeText(app, "Photo ready. Drag or pinch it, then tap the shutter to send.",
+                            Toast.LENGTH_LONG).show();
                 }
+                if (!isFinishing()) finish();
             });
         }, "feurstagram-instants-decode").start();
-    }
-
-    private void showPreview(Bitmap bitmap) {
-        preview = bitmap;
-        float density = getResources().getDisplayMetrics().density;
-        int pad = Math.round(16 * density);
-
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.BLACK);
-
-        ImageView image = new ImageView(this);
-        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        image.setImageBitmap(bitmap);
-        root.addView(image, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        TextView hint = new TextView(this);
-        hint.setText("Preview. The sent photo is centre-cropped to the camera frame.");
-        hint.setTextColor(0xFFCCCCCC);
-        hint.setTextSize(13);
-        hint.setGravity(Gravity.CENTER);
-        hint.setPadding(pad, pad * 2, pad, pad);
-        root.addView(hint, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
-
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setPadding(pad, pad, pad, pad * 2);
-        bar.addView(actionButton("Cancel", 0xFF262626, Color.WHITE, v -> finish()), actionParams(pad));
-        bar.addView(actionButton("Use photo", Color.WHITE, Color.BLACK, v -> accept()), actionParams(0));
-        root.addView(bar, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
-
-        setContentView(root);
-    }
-
-    private TextView actionButton(String label, int background, int textColor, View.OnClickListener listener) {
-        float density = getResources().getDisplayMetrics().density;
-        TextView view = new TextView(this);
-        view.setText(label);
-        view.setTextColor(textColor);
-        view.setTextSize(16);
-        view.setGravity(Gravity.CENTER);
-        int vertical = Math.round(14 * density);
-        view.setPadding(0, vertical, 0, vertical);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(background);
-        shape.setCornerRadius(Math.round(24 * density));
-        view.setBackground(shape);
-        view.setOnClickListener(listener);
-        return view;
-    }
-
-    private static LinearLayout.LayoutParams actionParams(int endMargin) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        params.setMarginEnd(endMargin);
-        return params;
-    }
-
-    private void accept() {
-        Bitmap bitmap = preview;
-        if (bitmap != null) {
-            InstantsGallery.setPending(bitmap);
-            Toast.makeText(getApplicationContext(), "Photo ready. Tap the shutter to send it.",
-                    Toast.LENGTH_LONG).show();
-        }
-        finish();
     }
 
     private static Bitmap decode(ContentResolver resolver, Uri uri, int maxSide) throws IOException {
