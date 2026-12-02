@@ -39,6 +39,7 @@ private class LocationReroute(
     val name: String,
     val parameterTypes: List<String>,
     val replacement: String,
+    val definingClass: String = LOCATION_MANAGER,
 )
 
 // Only framework references are matched, so no obfuscated Instagram name is involved and
@@ -80,14 +81,29 @@ private val LOCATION_REROUTES = listOf(
         "removeUpdates", listOf(LOCATION_LISTENER),
         "$FAKE_LOCATION->removeUpdates(${LOCATION_MANAGER}${LOCATION_LISTENER})V",
     ),
+    // Sink level: Instagram 457 obfuscates its Play Services client, so source hooks miss it.
+    // Whatever path delivered the Location, the app reads coordinates through these two
+    // framework getters, which cannot be renamed.
+    LocationReroute(
+        "getLatitude", emptyList(),
+        "$FAKE_LOCATION->getLatitude(${LOCATION})D",
+        LOCATION,
+    ),
+    LocationReroute(
+        "getLongitude", emptyList(),
+        "$FAKE_LOCATION->getLongitude(${LOCATION})D",
+        LOCATION,
+    ),
 )
 
 private fun Instruction.locationReroute(): LocationReroute? {
     if (opcode != Opcode.INVOKE_VIRTUAL && opcode != Opcode.INVOKE_VIRTUAL_RANGE) return null
     val ref = (this as? ReferenceInstruction)?.reference as? MethodReference ?: return null
-    if (ref.definingClass != LOCATION_MANAGER) return null
+    if (ref.definingClass != LOCATION_MANAGER && ref.definingClass != LOCATION) return null
     val params = ref.parameterTypes.map(CharSequence::toString)
-    return LOCATION_REROUTES.firstOrNull { it.name == ref.name && it.parameterTypes == params }
+    return LOCATION_REROUTES.firstOrNull {
+        it.definingClass == ref.definingClass && it.name == ref.name && it.parameterTypes == params
+    }
 }
 
 /**

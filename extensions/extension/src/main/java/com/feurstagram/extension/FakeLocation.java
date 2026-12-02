@@ -79,6 +79,25 @@ public final class FakeLocation {
         return fake;
     }
 
+    // --- Location getter reroutes (sink level) ------------------------------------
+
+    /** Latitude the app reads from any Location: the fake one while spoofing is active. */
+    public static double getLatitude(Location location) {
+        if (isActive()) {
+            logOnce("getLatitude");
+            return Config.getFakeLat();
+        }
+        return location.getLatitude();
+    }
+
+    public static double getLongitude(Location location) {
+        if (isActive()) {
+            logOnce("getLongitude");
+            return Config.getFakeLng();
+        }
+        return location.getLongitude();
+    }
+
     // --- LocationManager call-site reroutes ------------------------------------
 
     public static Location getLastKnownLocation(LocationManager manager, String provider) {
