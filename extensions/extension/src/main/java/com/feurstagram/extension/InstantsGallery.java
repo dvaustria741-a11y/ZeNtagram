@@ -393,10 +393,10 @@ public final class InstantsGallery {
         int[] rect = frameRect(screen.widthPixels, screen.heightPixels, origin[0], origin[1],
                 Math.round(FRAME_BLEED_DP * density));
 
-        // The overlay fills the entire content view so it completely hides the live camera.
-        // The viewfinder frame rect is passed into the view so it knows where to draw the
-        // squircle and where to let touches through.
-        InstantsCropView view = new InstantsCropView(activity, source, rect,
+        // The overlay is sized to the viewfinder rect. InstantsCropView draws solid black
+        // over its entire bounds first, then clips the photo to the squircle on top, so
+        // the live camera is hidden even in the corners outside the squircle shape.
+        InstantsCropView view = new InstantsCropView(activity, source,
                 new InstantsCropView.Listener() {
                     @Override public void onCrop(float left, float top, float right, float bottom) {
                         setCrop(left, top, right, bottom);
@@ -405,8 +405,10 @@ public final class InstantsGallery {
                         discard();
                     }
                 });
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(rect[2], rect[3],
+                Gravity.TOP | Gravity.START);
+        params.setMarginStart(rect[0]);
+        params.topMargin = rect[1];
         content.addView(view, params);
         overlay = new WeakReference<>(view);
     }
