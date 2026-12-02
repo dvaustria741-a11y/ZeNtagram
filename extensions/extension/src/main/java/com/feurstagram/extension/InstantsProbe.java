@@ -45,7 +45,7 @@ final class InstantsProbe {
 
     private static final String KEY = "instants_probe";
     private static final int SAMPLES_PER_PATH = 2;
-    private static final int SAMPLES_GRAPHQL = 12;
+    private static final int SAMPLES_GRAPHQL = 40;
     private static final int MAX_BODY_BYTES = 4 * 1024 * 1024;
     private static final int MAX_DESCRIPTION = 24_000;
     private static final int MAX_FILE = 1_500_000;
@@ -140,6 +140,9 @@ final class InstantsProbe {
                             : text.toLowerCase(Locale.ROOT);
                     if (lower.contains("quicksnap") || lower.contains("instant")) {
                         content.append("(mentions quicksnap or instant)\n");
+                    }
+                    if (lower.contains("note")) {
+                        content.append("(mentions note)\n");
                     }
                     content.append(describe(text)).append('\n');
                 }
