@@ -512,6 +512,12 @@ public final class Config {
         return getBlocked("fake_location_enabled", false);
     }
 
+    /** True once the map picker has saved a position; unset is not the same as 0, 0. */
+    public static boolean hasFakeCoordinates() {
+        SharedPreferences prefs = prefs();
+        return prefs != null && prefs.contains("fake_location_lat") && prefs.contains("fake_location_lng");
+    }
+
     /** Stored latitude for the fake fix, or 0.0 if never set. */
     public static double getFakeLat() {
         // SharedPreferences has no native double: store as a raw long bit pattern.

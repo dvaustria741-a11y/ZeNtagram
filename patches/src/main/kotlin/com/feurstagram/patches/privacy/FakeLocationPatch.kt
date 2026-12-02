@@ -1,89 +1,108 @@
 package com.feurstagram.patches.privacy
 
-import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
-import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
-import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.util.smali.ExternalLabel
+import app.morphe.patcher.patch.bytecodePatch
+import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.feurstagram.patches.shared.Constants.COMPATIBILITY_INSTAGRAM
 import com.feurstagram.patches.shared.Constants.EXTENSION
+import java.util.logging.Logger
 
 private const val FAKE_LOCATION = "Lcom/feurstagram/extension/FakeLocation;"
+private const val LOCATION_MANAGER = "Landroid/location/LocationManager;"
+private const val LOCATION_LISTENER = "Landroid/location/LocationListener;"
+private const val LOCATION = "Landroid/location/Location;"
+private const val LOCATION_RESULT = "Lcom/google/android/gms/location/LocationResult;"
+private const val STRING = "Ljava/lang/String;"
+private const val LOOPER = "Landroid/os/Looper;"
 
-// Android's LocationManager.getLastKnownLocation(String) is called by
-// Instagram to seed a last-known fix for the story tagger and map picker.
-// The method reference is stable across API levels and not obfuscated.
-internal object GetLastKnownLocationFingerprint : Fingerprint(
-    custom = { method, _ ->
-        method.implementation?.instructions?.any { instruction ->
-            instruction.opcode == Opcode.INVOKE_VIRTUAL &&
-                (instruction as? ReferenceInstruction)?.reference?.let { ref ->
-                    ref is MethodReference &&
-                        ref.definingClass == "Landroid/location/LocationManager;" &&
-                        ref.name == "getLastKnownLocation"
-                } == true
-        } == true
-    },
+private val logger = Logger.getLogger("FakeLocationPatch")
+
+/** A framework call to reroute: where it lives, its name, its parameters, and the static replacement. */
+private class Reroute(
+    val name: String,
+    val parameterTypes: List<String>,
+    val replacement: String,
 )
 
-// Google Play Services FusedLocationProviderClient.getLastLocation() returns a
-// Task<Location>. Instagram calls addOnSuccessListener on the result — the
-// success callback receives the Location object. We intercept the callback's
-// onSuccess(Location) implementation: any class whose onSuccess parameter is
-// Landroid/location/Location; and whose body stores it into a field or passes
-// it somewhere is a likely candidate.
-internal object FusedOnSuccessFingerprint : Fingerprint(
-    name = "onSuccess",
-    parameters = listOf("Landroid/location/Location;"),
-    custom = { method, _ ->
-        method.implementation?.instructions?.any { instruction ->
-            instruction.opcode == Opcode.IPUT_OBJECT ||
-                instruction.opcode == Opcode.INVOKE_VIRTUAL ||
-                instruction.opcode == Opcode.INVOKE_INTERFACE
-        } == true
-    },
+// Only framework references are matched, so no obfuscated Instagram name is involved and
+// every call site in the app is covered, not just the first one a fingerprint finds.
+private val REROUTES = listOf(
+    Reroute(
+        "getLastKnownLocation", listOf(STRING),
+        "$FAKE_LOCATION->getLastKnownLocation(${LOCATION_MANAGER}${STRING})${LOCATION}",
+    ),
+    Reroute(
+        "isProviderEnabled", listOf(STRING),
+        "$FAKE_LOCATION->isProviderEnabled(${LOCATION_MANAGER}${STRING})Z",
+    ),
+    Reroute(
+        "isLocationEnabled", emptyList(),
+        "$FAKE_LOCATION->isLocationEnabled(${LOCATION_MANAGER})Z",
+    ),
+    Reroute(
+        "requestLocationUpdates", listOf(STRING, "J", "F", LOCATION_LISTENER),
+        "$FAKE_LOCATION->requestLocationUpdates(${LOCATION_MANAGER}${STRING}JF${LOCATION_LISTENER})V",
+    ),
+    Reroute(
+        "requestLocationUpdates", listOf(STRING, "J", "F", LOCATION_LISTENER, LOOPER),
+        "$FAKE_LOCATION->requestLocationUpdates(${LOCATION_MANAGER}${STRING}JF${LOCATION_LISTENER}${LOOPER})V",
+    ),
+    Reroute(
+        "requestSingleUpdate", listOf(STRING, LOCATION_LISTENER, LOOPER),
+        "$FAKE_LOCATION->requestSingleUpdate(${LOCATION_MANAGER}${STRING}${LOCATION_LISTENER}${LOOPER})V",
+    ),
+    Reroute(
+        "removeUpdates", listOf(LOCATION_LISTENER),
+        "$FAKE_LOCATION->removeUpdates(${LOCATION_MANAGER}${LOCATION_LISTENER})V",
+    ),
 )
 
-// Android LocationListener.onLocationChanged(Location) — fired by
-// requestLocationUpdates / requestSingleUpdate. Instagram's live location
-// sharing feature uses this path rather than getLastKnownLocation.
-// We match any onLocationChanged method whose single parameter is a Location.
-internal object LocationListenerOnChangedFingerprint : Fingerprint(
-    name = "onLocationChanged",
-    parameters = listOf("Landroid/location/Location;"),
-    custom = { method, _ ->
-        method.implementation?.instructions?.any { instruction ->
-            instruction.opcode == Opcode.IPUT_OBJECT ||
-                instruction.opcode == Opcode.INVOKE_VIRTUAL ||
-                instruction.opcode == Opcode.INVOKE_INTERFACE ||
-                instruction.opcode == Opcode.INVOKE_STATIC
-        } == true
-    },
-)
+private fun Instruction.reroute(): Reroute? {
+    if (opcode != Opcode.INVOKE_VIRTUAL && opcode != Opcode.INVOKE_VIRTUAL_RANGE) return null
+    val ref = (this as? ReferenceInstruction)?.reference as? MethodReference ?: return null
+    if (ref.definingClass != LOCATION_MANAGER) return null
+    val params = ref.parameterTypes.map(CharSequence::toString)
+    return REROUTES.firstOrNull { it.name == ref.name && it.parameterTypes == params }
+}
 
-// Google Play Services LocationCallback.onLocationResult(LocationResult) —
-// fired by FusedLocationProviderClient.requestLocationUpdates. Instagram's
-// live location sharing also uses this higher-level fused path.
-// We match any onLocationResult method whose single parameter is a LocationResult.
-internal object FusedLocationCallbackFingerprint : Fingerprint(
-    name = "onLocationResult",
-    parameters = listOf("Lcom/google/android/gms/location/LocationResult;"),
-    custom = { method, _ ->
-        method.implementation?.instructions?.any { instruction ->
-            instruction.opcode == Opcode.IPUT_OBJECT ||
-                instruction.opcode == Opcode.INVOKE_VIRTUAL ||
-                instruction.opcode == Opcode.INVOKE_INTERFACE ||
-                instruction.opcode == Opcode.INVOKE_STATIC
-        } == true
-    },
-)
+/**
+ * The replacement keeps the original registers and argument order. Calls with six or more
+ * argument registers (the long and float overloads) are encoded as invoke-virtual/range,
+ * so both encodings are handled.
+ */
+private fun Instruction.staticCall(replacement: String): String = when (this) {
+    is FiveRegisterInstruction -> {
+        val regs = listOf(registerC, registerD, registerE, registerF, registerG).take(registerCount)
+        "invoke-static { ${regs.joinToString(", ") { "v$it" }} }, $replacement"
+    }
+    is RegisterRangeInstruction ->
+        "invoke-static/range { v$startRegister .. v${startRegister + registerCount - 1} }, $replacement"
+    else -> throw PatchException("Unexpected invoke encoding: $opcode")
+}
+
+private fun Method.isLocationChangedCallback() =
+    implementation != null &&
+        name == "onLocationChanged" &&
+        returnType == "V" &&
+        parameterTypes.map(CharSequence::toString) == listOf(LOCATION) &&
+        accessFlags and AccessFlags.STATIC.value == 0
+
+private fun Method.isLocationResultCallback() =
+    implementation != null &&
+        name == "onLocationResult" &&
+        returnType == "V" &&
+        parameterTypes.map(CharSequence::toString) == listOf(LOCATION_RESULT) &&
+        accessFlags and AccessFlags.STATIC.value == 0
 
 @Suppress("unused")
 val fakeLocationPatch = bytecodePatch(
@@ -97,102 +116,65 @@ val fakeLocationPatch = bytecodePatch(
     extendWith(EXTENSION)
 
     execute {
+        var rerouted = 0
+        var changedCallbacks = 0
+        var resultCallbacks = 0
 
-        // --- Patch 1: LocationManager.getLastKnownLocation call sites ----------
-        // For every method that calls getLastKnownLocation we wrap the return
-        // value: if fake location is on, the real Location is replaced.
+        classDefForEach classes@{ classDef ->
+            // Our own helper legitimately calls these methods; rewriting them would recurse.
+            if (classDef.type.startsWith("Lcom/feurstagram/extension/")) return@classes
 
-        try {
-            val method = GetLastKnownLocationFingerprint.method
-            val impl = method.implementation!!
-
-            val callIndex = impl.instructions.indexOfFirst { instruction ->
-                instruction.opcode == Opcode.INVOKE_VIRTUAL &&
-                    (instruction as? ReferenceInstruction)?.reference?.let { ref ->
-                        ref is MethodReference &&
-                            ref.definingClass == "Landroid/location/LocationManager;" &&
-                            ref.name == "getLastKnownLocation"
-                    } == true
+            val touches = classDef.methods.any { method ->
+                val impl = method.implementation ?: return@any false
+                method.isLocationChangedCallback() ||
+                    method.isLocationResultCallback() ||
+                    impl.instructions.any { it.reroute() != null }
             }
-            if (callIndex < 0) throw PatchException("getLastKnownLocation call not found")
+            if (!touches) return@classes
 
-            val moveIndex = callIndex + 1
-            val moveInsn = method.getInstruction<TwoRegisterInstruction>(moveIndex)
-            val reg = moveInsn.registerA
+            mutableClassDefBy(classDef).methods.forEach methods@{ method ->
+                method.implementation ?: return@methods
 
-            method.addInstructions(
-                moveIndex + 1,
-                "invoke-static { v$reg }, $FAKE_LOCATION->intercept(Landroid/location/Location;)Landroid/location/Location;\n" +
-                "move-result-object v$reg",
-            )
-        } catch (e: PatchException) {
-            // Not fatal: some Instagram builds call the fused provider only.
+                // 1. Framework call sites. Replacement is 1-for-1, so indices stay valid and the
+                //    move-result that follows each call keeps working.
+                val targets = method.instructions.withIndex()
+                    .mapNotNull { (index, insn) -> insn.reroute()?.let { index to it } }
+                    .toList()
+                for ((index, reroute) in targets) {
+                    val insn = method.instructions[index]
+                    method.replaceInstruction(index, insn.staticCall(reroute.replacement))
+                    rerouted++
+                }
+
+                // 2. Callbacks, hooked after the call sites because they insert at index 0.
+                //    Instance method: p0 is this, p1 is the single parameter.
+                if (method.isLocationChangedCallback()) {
+                    method.addInstructions(
+                        0,
+                        "invoke-static { p1 }, $FAKE_LOCATION->intercept(${LOCATION})${LOCATION}\n" +
+                            "move-result-object p1",
+                    )
+                    changedCallbacks++
+                } else if (method.isLocationResultCallback()) {
+                    method.addInstructions(
+                        0,
+                        "invoke-static { p1 }, $FAKE_LOCATION->interceptLocationResult(Ljava/lang/Object;)Ljava/lang/Object;\n" +
+                            "move-result-object p1\n" +
+                            "check-cast p1, $LOCATION_RESULT",
+                    )
+                    resultCallbacks++
+                }
+            }
         }
 
-        // --- Patch 2: FusedLocationProviderClient onSuccess callback -----------
+        logger.info(
+            "Fake location: $rerouted LocationManager call sites rerouted, " +
+                "$changedCallbacks onLocationChanged and $resultCallbacks onLocationResult callbacks hooked",
+        )
 
-        try {
-            FusedOnSuccessFingerprint.method.apply {
-                val paramReg = if (implementation!!.registerCount > parameterTypes.size)
-                    implementation!!.registerCount - parameterTypes.size
-                else
-                    1
-
-                addInstructionsWithLabels(
-                    0,
-                    "invoke-static { p$paramReg }, $FAKE_LOCATION->intercept(Landroid/location/Location;)Landroid/location/Location;\n" +
-                    "move-result-object p$paramReg",
-                )
-            }
-        } catch (e: PatchException) {
-            // Not fatal: some builds use only LocationManager.
-        }
-
-        // --- Patch 3: LocationListener.onLocationChanged ----------------------
-        // The Location parameter arrives as p1 (non-static). Replace it at
-        // the top of the method with the fake fix when spoofing is on.
-
-        try {
-            LocationListenerOnChangedFingerprint.method.apply {
-                val paramReg = if (implementation!!.registerCount > parameterTypes.size)
-                    implementation!!.registerCount - parameterTypes.size
-                else
-                    1
-
-                addInstructionsWithLabels(
-                    0,
-                    "invoke-static { p$paramReg }, $FAKE_LOCATION->intercept(Landroid/location/Location;)Landroid/location/Location;\n" +
-                    "move-result-object p$paramReg",
-                )
-            }
-        } catch (e: PatchException) {
-            // Not fatal: build may not use this listener path.
-        }
-
-        // --- Patch 4: LocationCallback.onLocationResult -----------------------
-        // LocationResult wraps a List<Location>. We replace the entire
-        // LocationResult object via FakeLocation.interceptLocationResult(Object)
-        // which calls LocationResult.create(List) with a single fake fix
-        // through reflection (LocationResult is a Play Services class not
-        // in the compile-time SDK jar).
-
-        try {
-            FusedLocationCallbackFingerprint.method.apply {
-                val paramReg = if (implementation!!.registerCount > parameterTypes.size)
-                    implementation!!.registerCount - parameterTypes.size
-                else
-                    1
-
-                addInstructionsWithLabels(
-                    0,
-                    "invoke-static { p$paramReg }, $FAKE_LOCATION->interceptLocationResult(Ljava/lang/Object;)Ljava/lang/Object;\n" +
-                    "move-result-object v0\n" +
-                    "check-cast v0, Lcom/google/android/gms/location/LocationResult;\n" +
-                    "move-object p$paramReg, v0",
-                )
-            }
-        } catch (e: PatchException) {
-            // Not fatal: build may not use the fused callback path.
+        // Fail visibly: a patch that found nothing would otherwise ship a toggle that does nothing.
+        if (rerouted + changedCallbacks + resultCallbacks == 0) {
+            throw PatchException("Fake location: no location call sites or callbacks found in this build")
         }
     }
 }

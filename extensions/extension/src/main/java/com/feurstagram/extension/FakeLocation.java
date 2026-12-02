@@ -1,118 +1,223 @@
 package com.feurstagram.extension;
 
 import android.location.Location;
+import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
- * Fake location spoofing for Instagram's map features (story location tag,
- * Maps sharing, the "Add location" tagger, and live location sharing).
+ * Fake location for Instagram's map, location tag and live location sharing.
  *
- * <p>When enabled, every location reading path Instagram uses is replaced
- * with a synthetic fix built from the coordinates stored in {@link Config}:
- * <ul>
- *   <li>{@code LocationManager.getLastKnownLocation} call sites</li>
- *   <li>{@code FusedLocationProviderClient} Task {@code onSuccess} callbacks</li>
- *   <li>{@code LocationListener.onLocationChanged} callbacks</li>
- *   <li>{@code LocationCallback.onLocationResult} callbacks</li>
- * </ul>
+ * <p>The patch rewrites every {@code LocationManager} call site in the app into a call
+ * to one of the static methods below, and hooks every {@code onLocationChanged(Location)}
+ * and {@code onLocationResult(LocationResult)} implementation. Each method checks the
+ * setting on every call, so toggling it needs no restart.
+ *
+ * <p>The fake fix is deliberately not flagged as a mock location: apps drop fixes whose
+ * {@code isFromMockProvider()} is true.
  */
 public final class FakeLocation {
 
+    private static final String TAG = "FeurLocation";
+
+    private static final Set<String> LOGGED = Collections.synchronizedSet(new HashSet<>());
+    private static final WeakHashMap<LocationListener, WeakReference<SpoofListener>> WRAPPERS =
+            new WeakHashMap<>();
+
     private FakeLocation() {}
 
-    /** Whether fake location is currently switched on. */
-    public static boolean isEnabled() {
-        return Config.isFakeLocationEnabled();
-    }
-
-    /**
-     * Build a spoofed {@link Location} from the saved coordinates.
-     * Returns {@code null} only when spoofing is disabled so callers can
-     * skip the override and fall through to the real value.
-     */
-    public static Location build() {
-        if (!isEnabled()) return null;
+    /** True only when the toggle is on and valid coordinates were picked. */
+    public static boolean isActive() {
+        if (!Config.isFakeLocationEnabled() || !Config.hasFakeCoordinates()) return false;
         double lat = Config.getFakeLat();
         double lng = Config.getFakeLng();
-        return makeLocation(lat, lng);
+        return !Double.isNaN(lat) && !Double.isNaN(lng)
+                && lat >= -90.0 && lat <= 90.0 && lng >= -180.0 && lng <= 180.0;
     }
 
-    /**
-     * If spoofing is on, return the fake fix; otherwise return {@code real}.
-     * Drop-in for any {@code getLastKnownLocation} or {@code onLocationChanged}
-     * call site the patch injects into.
-     */
-    public static Location intercept(Location real) {
-        Location fake = build();
-        return fake != null ? fake : real;
-    }
-
-    /**
-     * Replace every location inside a {@code LocationResult} with the fake fix.
-     * Called from the smali hook in {@code LocationCallback.onLocationResult}.
-     *
-     * <p>{@code LocationResult} is a Play Services class and is not in the
-     * compile-time SDK jar, so we work with it entirely via reflection. If any
-     * reflection step fails (class not on classpath at runtime, different Play
-     * Services version) we fall through silently and leave the real result
-     * intact; the other hooks still cover {@code getLastKnownLocation}.
-     */
-    public static Object interceptLocationResult(Object locationResult) {
-        if (!isEnabled() || locationResult == null) return locationResult;
-        try {
-            Location fake = build();
-            if (fake == null) return locationResult;
-
-            // LocationResult.create(List<Location>) is the public factory.
-            // Available since Play Services 11.0 (2017) — safe to assume present.
-            List<Location> fakes = new ArrayList<>();
-            fakes.add(fake);
-
-            Class<?> cls = locationResult.getClass();
-            // Walk up to find the actual LocationResult class if it is subclassed.
-            while (cls != null && !cls.getName().equals("com.google.android.gms.location.LocationResult")) {
-                cls = cls.getSuperclass();
-            }
-            if (cls == null) return locationResult;
-
-            Method create = cls.getMethod("create", List.class);
-            Object spoofed = create.invoke(null, fakes);
-            return spoofed != null ? spoofed : locationResult;
-        } catch (Throwable ignored) {
-            return locationResult;
-        }
-    }
-
-    // -------------------------------------------------------------------------
-
-    private static Location makeLocation(double lat, double lng) {
-        Location loc = new Location(LocationManager.GPS_PROVIDER);
-        loc.setLatitude(lat);
-        loc.setLongitude(lng);
-        loc.setAccuracy(3.0f);
+    /** The fake fix, or null when spoofing is not active. */
+    public static Location build(String provider) {
+        if (!isActive()) return null;
+        Location loc = new Location(provider != null ? provider : LocationManager.GPS_PROVIDER);
+        loc.setLatitude(Config.getFakeLat());
+        loc.setLongitude(Config.getFakeLng());
+        loc.setAccuracy(5.0f);
         loc.setAltitude(0.0);
         loc.setSpeed(0.0f);
         loc.setBearing(0.0f);
         loc.setTime(System.currentTimeMillis());
         if (Build.VERSION.SDK_INT >= 17) {
-            loc.setElapsedRealtimeNanos(android.os.SystemClock.elapsedRealtimeNanos());
-        }
-        // setIsFromMockProvider is @hide; call via reflection.
-        try {
-            Method m = Location.class.getMethod("setIsFromMockProvider", boolean.class);
-            m.invoke(loc, true);
-        } catch (Throwable ignored) {
-            // Silently skip on ROMs that don't expose this.
+            loc.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
         }
         Bundle extras = new Bundle();
         extras.putInt("satellites", 8);
         loc.setExtras(extras);
         return loc;
+    }
+
+    /** Drop-in for hooked callbacks: the fake fix when active, otherwise {@code real}. */
+    public static Location intercept(Location real) {
+        Location fake = build(real != null ? real.getProvider() : null);
+        if (fake == null) return real;
+        logOnce("callback");
+        return fake;
+    }
+
+    // --- LocationManager call-site reroutes ------------------------------------
+
+    public static Location getLastKnownLocation(LocationManager manager, String provider) {
+        Location fake = build(provider);
+        if (fake != null) {
+            logOnce("getLastKnownLocation");
+            return fake;
+        }
+        return manager.getLastKnownLocation(provider);
+    }
+
+    /** Instagram shows "Device location off" when these report false, so spoofing answers true. */
+    public static boolean isProviderEnabled(LocationManager manager, String provider) {
+        if (isActive()) {
+            logOnce("isProviderEnabled");
+            return true;
+        }
+        return manager.isProviderEnabled(provider);
+    }
+
+    public static boolean isLocationEnabled(LocationManager manager) {
+        if (isActive()) {
+            logOnce("isLocationEnabled");
+            return true;
+        }
+        return manager.isLocationEnabled();
+    }
+
+    public static void requestLocationUpdates(LocationManager manager, String provider,
+                                              long minTimeMs, float minDistanceM,
+                                              LocationListener listener) {
+        manager.requestLocationUpdates(provider, minTimeMs, minDistanceM, wrap(listener));
+    }
+
+    public static void requestLocationUpdates(LocationManager manager, String provider,
+                                              long minTimeMs, float minDistanceM,
+                                              LocationListener listener, Looper looper) {
+        manager.requestLocationUpdates(provider, minTimeMs, minDistanceM, wrap(listener), looper);
+    }
+
+    public static void requestSingleUpdate(LocationManager manager, String provider,
+                                           LocationListener listener, Looper looper) {
+        manager.requestSingleUpdate(provider, wrap(listener), looper);
+    }
+
+    public static void removeUpdates(LocationManager manager, LocationListener listener) {
+        SpoofListener wrapper = existingWrapper(listener);
+        if (wrapper != null) manager.removeUpdates(wrapper);
+        manager.removeUpdates(listener);
+    }
+
+    // --- Play Services -----------------------------------------------------------
+
+    /**
+     * Replace a {@code LocationResult} with one holding the fake fix. LocationResult is a
+     * Play Services class that is not in the compile-time SDK, so this is reflective. If a
+     * reflection step fails the real result is returned untouched.
+     */
+    public static Object interceptLocationResult(Object locationResult) {
+        if (locationResult == null) return null;
+        Location fake = build(LocationManager.GPS_PROVIDER);
+        if (fake == null) return locationResult;
+        try {
+            Class<?> cls = locationResult.getClass();
+            while (cls != null
+                    && !cls.getName().equals("com.google.android.gms.location.LocationResult")) {
+                cls = cls.getSuperclass();
+            }
+            if (cls == null) return locationResult;
+            List<Location> fakes = new ArrayList<>();
+            fakes.add(fake);
+            Method create = cls.getMethod("create", List.class);
+            Object spoofed = create.invoke(null, fakes);
+            if (spoofed == null) return locationResult;
+            logOnce("locationResult");
+            return spoofed;
+        } catch (Throwable t) {
+            logOnce("locationResult-failed");
+            Log.w(TAG, "LocationResult.create failed: " + t);
+            return locationResult;
+        }
+    }
+
+    // --- Internals -----------------------------------------------------------------
+
+    private static void logOnce(String source) {
+        if (LOGGED.add(source)) Log.i(TAG, "serving fake location via " + source);
+    }
+
+    private static SpoofListener existingWrapper(LocationListener listener) {
+        if (listener == null) return null;
+        synchronized (WRAPPERS) {
+            WeakReference<SpoofListener> ref = WRAPPERS.get(listener);
+            return ref == null ? null : ref.get();
+        }
+    }
+
+    private static LocationListener wrap(LocationListener listener) {
+        if (listener == null || listener instanceof SpoofListener) return listener;
+        synchronized (WRAPPERS) {
+            WeakReference<SpoofListener> ref = WRAPPERS.get(listener);
+            SpoofListener wrapper = ref == null ? null : ref.get();
+            if (wrapper == null) {
+                wrapper = new SpoofListener(listener);
+                WRAPPERS.put(listener, new WeakReference<>(wrapper));
+            }
+            return wrapper;
+        }
+    }
+
+    /** Forwards every callback to the app's listener, swapping in the fake fix when active. */
+    private static final class SpoofListener implements LocationListener {
+        private final LocationListener delegate;
+
+        SpoofListener(LocationListener delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public void onLocationChanged(Location location) {
+            delegate.onLocationChanged(intercept(location));
+        }
+
+        // API 31 batch callback; no @Override so it still compiles against older SDKs.
+        public void onLocationChanged(List<Location> locations) {
+            for (Location location : locations) delegate.onLocationChanged(intercept(location));
+        }
+
+        @Override
+        public void onProviderEnabled(String provider) {
+            delegate.onProviderEnabled(provider);
+        }
+
+        @Override
+        public void onProviderDisabled(String provider) {
+            delegate.onProviderDisabled(provider);
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public void onStatusChanged(String provider, int status, Bundle extras) {
+            delegate.onStatusChanged(provider, status, extras);
+        }
     }
 }
