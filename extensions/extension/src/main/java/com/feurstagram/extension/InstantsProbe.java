@@ -71,6 +71,7 @@ final class InstantsProbe {
     private static boolean flushScheduled;
     private static boolean truncated;
     private static int session;
+    private static String layoutText;
 
     private InstantsProbe() {}
 
@@ -155,7 +156,22 @@ final class InstantsProbe {
 
     // Called with LOCK held.
     private static void startSession() {
-        if (content == null) content = new StringBuilder();
+        if (content != null) return;
+        content = new StringBuilder();
+        Context context = Config.getAppContext();
+        if (context == null) return;
+        final int owner = session;
+        new Thread(() -> {
+            String text;
+            try {
+                text = InstantsCache.layout(context);
+            } catch (Throwable t) {
+                text = "(could not list)\n";
+            }
+            synchronized (LOCK) {
+                if (owner == session) layoutText = text;
+            }
+        }, "feurstagram-probe-layout").start();
     }
 
     // Called with LOCK held.
@@ -166,6 +182,9 @@ final class InstantsProbe {
                 .append("## Request index (every request path seen while the probe was on)\n");
         for (Map.Entry<String, Integer> e : REQUESTS.entrySet()) {
             out.append(e.getValue()).append("  ").append(e.getKey()).append('\n');
+        }
+        if (layoutText != null) {
+            out.append("\n## Cache layout (directories only)\n").append(layoutText);
         }
         return out.append('\n').append(content).toString();
     }
@@ -178,6 +197,7 @@ final class InstantsProbe {
             file = null;
             truncated = false;
             session++;
+            layoutText = null;
             SAMPLES.clear();
             REQUESTS.clear();
         }

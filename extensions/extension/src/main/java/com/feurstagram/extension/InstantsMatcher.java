@@ -14,9 +14,9 @@ import java.util.List;
  * contrast do not matter, and only the middle of the card is compared, so its tilt, rounded
  * corners and any overlaid text matter little.
  *
- * <p>The card's position is measured from a 720x1280 screen recording of the viewer, as
- * fractions of the screen: about 3 px accurate there, not calibrated on other phones. The match
- * thresholds are guesses until they have been tried on real instants.
+ * <p>The card's position is measured from screenshots and recordings of the viewer (see {@code CARDS}),
+ * not calibrated on other phones. The match thresholds are guesses until they have been tried on
+ * real instants.
  */
 final class InstantsMatcher {
 
@@ -31,11 +31,15 @@ final class InstantsMatcher {
         }
     }
 
-    // Viewer card, measured from the recording: left 100 px, top 165 px, 525 px wide, 570 px tall.
-    private static final float CARD_LEFT = 100f / 720f;
-    private static final float CARD_TOP = 165f / 1280f;
-    private static final float CARD_WIDTH = 525f / 720f;
-    private static final float CARD_ASPECT = 570f / 525f;
+    // Where the viewer's front card sits: {left, top, width} as fractions of the screen, then
+    // height as a multiple of width. Two layouts are tried and the better score counts, because
+    // two measurements disagree: a 1080x2400 screenshot (front card 971 px wide at 55, 410, nearly
+    // square) and an earlier 720x1280 screen recording (525 px wide at 100, 165, taller). Both are
+    // about 3 px accurate where measured and not calibrated elsewhere.
+    private static final float[][] CARDS = {
+            {55f / 1080f, 410f / 2400f, 971f / 1080f, 965f / 971f},
+            {100f / 720f, 165f / 1280f, 525f / 720f, 570f / 525f},
+    };
     /** Share of the card, per side, that is compared (the middle). */
     private static final float INNER = 0.6f;
     private static final int SIDE = 16;
@@ -44,17 +48,25 @@ final class InstantsMatcher {
     // Uncalibrated acceptance: the best score must be at least this, and ahead of the next one.
     static final double MIN_SCORE = 0.6;
     static final double MIN_LEAD = 0.08;
+    /** Scores closer than this to the best are taken to be the same picture. */
+    static final double DUPLICATE_EPS = 0.01;
 
     private InstantsMatcher() {}
 
     /** Candidates by descending correlation with what is on {@code screen}. Off the main thread. */
     static List<Scored> rank(Bitmap screen, List<InstantsMedia.Item> items) {
         List<Scored> scored = new ArrayList<>();
-        float[] target = signature(screen, cardRegion(screen.getWidth(), screen.getHeight()));
+        float[][] targets = new float[CARDS.length][];
+        for (int c = 0; c < CARDS.length; c++) {
+            targets[c] = signature(screen, cardRegion(screen.getWidth(), screen.getHeight(), CARDS[c]));
+        }
         for (InstantsMedia.Item item : items) {
             double score = -1;
             try {
-                score = correlation(target, candidateSignature(item));
+                float[][] candidate = candidateSignatures(item);
+                for (int c = 0; c < CARDS.length; c++) {
+                    score = Math.max(score, correlation(targets[c], candidate[c]));
+                }
             } catch (Throwable ignored) {
                 // unreadable picture: keep it last
             }
@@ -67,10 +79,16 @@ final class InstantsMatcher {
     /** Whether the top candidate is clearly the one on screen. */
     static boolean isConfident(List<Scored> ranked) {
         if (ranked.isEmpty() || ranked.get(0).score < MIN_SCORE) return false;
-        return ranked.size() == 1 || ranked.get(0).score - ranked.get(1).score >= MIN_LEAD;
+        double best = ranked.get(0).score;
+        for (int i = 1; i < ranked.size(); i++) {
+            double other = ranked.get(i).score;
+            // The same picture can be kept twice (network copy and cache copy): not a rival.
+            if (best - other >= DUPLICATE_EPS) return best - other >= MIN_LEAD;
+        }
+        return true;
     }
 
-    private static float[] candidateSignature(InstantsMedia.Item item) {
+    private static float[][] candidateSignatures(InstantsMedia.Item item) {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(item.file.getPath(), bounds);
@@ -80,7 +98,11 @@ final class InstantsMatcher {
         Bitmap bitmap = BitmapFactory.decodeFile(item.file.getPath(), options);
         if (bitmap == null) throw new IllegalStateException("unreadable");
         try {
-            return signature(bitmap, imageRegion(bitmap.getWidth(), bitmap.getHeight()));
+            float[][] signatures = new float[CARDS.length][];
+            for (int c = 0; c < CARDS.length; c++) {
+                signatures[c] = signature(bitmap, imageRegion(bitmap.getWidth(), bitmap.getHeight(), CARDS[c]));
+            }
+            return signatures;
         } finally {
             bitmap.recycle();
         }
@@ -97,15 +119,15 @@ final class InstantsMatcher {
     // -------------------------------------------------------------------------
 
     /** The compared middle of the viewer card on a screen of the given size: {x, y, w, h}. */
-    static int[] cardRegion(int screenW, int screenH) {
-        float w = screenW * CARD_WIDTH;
-        float h = w * CARD_ASPECT;
-        return inner(screenW * CARD_LEFT, screenH * CARD_TOP, w, h, screenW, screenH);
+    static int[] cardRegion(int screenW, int screenH, float[] card) {
+        float w = screenW * card[2];
+        float h = w * card[3];
+        return inner(screenW * card[0], screenH * card[1], w, h, screenW, screenH);
     }
 
     /** The compared middle of a picture shown centre-cropped to the card's shape: {x, y, w, h}. */
-    static int[] imageRegion(int imageW, int imageH) {
-        float aspect = 1f / CARD_ASPECT;
+    static int[] imageRegion(int imageW, int imageH, float[] card) {
+        float aspect = 1f / card[3];
         float w = imageW;
         float h = w / aspect;
         if (h > imageH) {

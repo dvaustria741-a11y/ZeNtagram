@@ -44,10 +44,11 @@ import java.util.Locale;
  * <p>It is shown while an Instants screen is on top of the camera screen without the camera
  * being in use, which is how {@link InstantsGallery} tells the viewer apart (see there). One tap
  * copies the window with {@link PixelCopy} (the button hidden for the copy), finds which of the
- * last full-size pictures Instagram loaded ({@link InstantsMedia}) is the one on screen
- * ({@link InstantsMatcher}) and writes that original file to Pictures/Feurstagram. Only when no
- * picture is clearly the one on screen does it show the candidates, best guess first, to pick
- * from. With nothing kept it saves the screen copy itself. A protected window may copy as black:
+ * last full-size pictures Instagram loaded ({@link InstantsMedia}) or has on disk
+ * ({@link InstantsCache}) is the one on screen ({@link InstantsMatcher}) and writes that original
+ * file to Pictures/Feurstagram. Only when no picture is clearly the one on screen does it show
+ * the candidates, best guess first, to pick from. With no candidate at all it saves the screen
+ * copy itself. A protected window may copy as black:
  * turn on "Allow screenshots everywhere" in Settings → Privacy and restart.
  */
 final class InstantsSaver {
@@ -93,26 +94,33 @@ final class InstantsSaver {
         }
     }
 
-    /** One tap: find the instant on screen among the kept originals and save it; ask only if unsure. */
+    /** One tap: find the instant on screen among the kept and cached pictures and save it; ask only if unsure. */
     private static void onTap(Activity activity, View trigger) {
-        List<InstantsMedia.Item> items = InstantsMedia.recent();
-        if (items.isEmpty()) {
-            copyScreen(activity, trigger, bitmap -> {
-                if (bitmap != null) writeScreen(activity.getApplicationContext(), bitmap);
-            });
-            return;
-        }
+        Context app = activity.getApplicationContext();
+        toast(app, "Finding the original…");
         copyScreen(activity, trigger, bitmap -> {
             if (bitmap == null) return;
             new Thread(() -> {
-                List<InstantsMatcher.Scored> ranked = InstantsMatcher.rank(bitmap, items);
+                List<InstantsMedia.Item> candidates = new ArrayList<>(InstantsMedia.recent());
+                candidates.addAll(InstantsCache.scan(app));
+                if (candidates.isEmpty()) {
+                    MAIN.post(() -> {
+                        toast(app, "No original found, saving a screen copy");
+                        writeScreen(app, bitmap);
+                    });
+                    return;
+                }
+                List<InstantsMatcher.Scored> ranked = InstantsMatcher.rank(bitmap, candidates);
                 bitmap.recycle();
                 MAIN.post(() -> {
                     if (InstantsMatcher.isConfident(ranked)) {
-                        saveOriginal(activity.getApplicationContext(), ranked.get(0).item);
+                        saveOriginal(app, ranked.get(0).item);
                     } else {
                         List<InstantsMedia.Item> ordered = new ArrayList<>();
-                        for (InstantsMatcher.Scored scored : ranked) ordered.add(scored.item);
+                        for (InstantsMatcher.Scored scored : ranked) {
+                            if (ordered.size() >= 12) break;
+                            ordered.add(scored.item);
+                        }
                         showChooser(activity, trigger, ordered);
                     }
                 });

@@ -54,7 +54,7 @@ final class InstantsMedia {
     private static final int MIN_BYTES = 30_000;
     private static final int MAX_BYTES = 4 * 1024 * 1024;
     private static final int MAX_SEEN = 300;
-    private static final String DIRECTORY = "feurstagram-instants";
+    static final String DIRECTORY = "feurstagram-instants";
 
     private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "feurstagram-instants-media");
