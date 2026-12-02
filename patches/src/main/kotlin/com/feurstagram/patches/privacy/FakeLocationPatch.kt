@@ -28,7 +28,7 @@ private const val LOOPER = "Landroid/os/Looper;"
 private val logger = Logger.getLogger("FakeLocationPatch")
 
 /** A framework call to reroute: where it lives, its name, its parameters, and the static replacement. */
-private class Reroute(
+private class LocationReroute(
     val name: String,
     val parameterTypes: List<String>,
     val replacement: String,
@@ -36,43 +36,43 @@ private class Reroute(
 
 // Only framework references are matched, so no obfuscated Instagram name is involved and
 // every call site in the app is covered, not just the first one a fingerprint finds.
-private val REROUTES = listOf(
-    Reroute(
+private val LOCATION_REROUTES = listOf(
+    LocationReroute(
         "getLastKnownLocation", listOf(STRING),
         "$FAKE_LOCATION->getLastKnownLocation(${LOCATION_MANAGER}${STRING})${LOCATION}",
     ),
-    Reroute(
+    LocationReroute(
         "isProviderEnabled", listOf(STRING),
         "$FAKE_LOCATION->isProviderEnabled(${LOCATION_MANAGER}${STRING})Z",
     ),
-    Reroute(
+    LocationReroute(
         "isLocationEnabled", emptyList(),
         "$FAKE_LOCATION->isLocationEnabled(${LOCATION_MANAGER})Z",
     ),
-    Reroute(
+    LocationReroute(
         "requestLocationUpdates", listOf(STRING, "J", "F", LOCATION_LISTENER),
         "$FAKE_LOCATION->requestLocationUpdates(${LOCATION_MANAGER}${STRING}JF${LOCATION_LISTENER})V",
     ),
-    Reroute(
+    LocationReroute(
         "requestLocationUpdates", listOf(STRING, "J", "F", LOCATION_LISTENER, LOOPER),
         "$FAKE_LOCATION->requestLocationUpdates(${LOCATION_MANAGER}${STRING}JF${LOCATION_LISTENER}${LOOPER})V",
     ),
-    Reroute(
+    LocationReroute(
         "requestSingleUpdate", listOf(STRING, LOCATION_LISTENER, LOOPER),
         "$FAKE_LOCATION->requestSingleUpdate(${LOCATION_MANAGER}${STRING}${LOCATION_LISTENER}${LOOPER})V",
     ),
-    Reroute(
+    LocationReroute(
         "removeUpdates", listOf(LOCATION_LISTENER),
         "$FAKE_LOCATION->removeUpdates(${LOCATION_MANAGER}${LOCATION_LISTENER})V",
     ),
 )
 
-private fun Instruction.reroute(): Reroute? {
+private fun Instruction.locationReroute(): LocationReroute? {
     if (opcode != Opcode.INVOKE_VIRTUAL && opcode != Opcode.INVOKE_VIRTUAL_RANGE) return null
     val ref = (this as? ReferenceInstruction)?.reference as? MethodReference ?: return null
     if (ref.definingClass != LOCATION_MANAGER) return null
     val params = ref.parameterTypes.map(CharSequence::toString)
-    return REROUTES.firstOrNull { it.name == ref.name && it.parameterTypes == params }
+    return LOCATION_REROUTES.firstOrNull { it.name == ref.name && it.parameterTypes == params }
 }
 
 /**
@@ -128,7 +128,7 @@ val fakeLocationPatch = bytecodePatch(
                 val impl = method.implementation ?: return@any false
                 method.isLocationChangedCallback() ||
                     method.isLocationResultCallback() ||
-                    impl.instructions.any { it.reroute() != null }
+                    impl.instructions.any { it.locationReroute() != null }
             }
             if (!touches) return@classes
 
@@ -138,7 +138,7 @@ val fakeLocationPatch = bytecodePatch(
                 // 1. Framework call sites. Replacement is 1-for-1, so indices stay valid and the
                 //    move-result that follows each call keeps working.
                 val targets = method.instructions.withIndex()
-                    .mapNotNull { (index, insn) -> insn.reroute()?.let { index to it } }
+                    .mapNotNull { (index, insn) -> insn.locationReroute()?.let { index to it } }
                     .toList()
                 for ((index, reroute) in targets) {
                     val insn = method.instructions[index]
