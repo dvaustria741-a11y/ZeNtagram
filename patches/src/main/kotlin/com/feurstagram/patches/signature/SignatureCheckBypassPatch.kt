@@ -12,6 +12,7 @@ import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.smali.ExternalLabel
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.feurstagram.patches.shared.Constants.COMPATIBILITY_INSTAGRAM
@@ -34,13 +35,30 @@ import com.feurstagram.patches.shared.Constants.EXTENSION
  * dispatcher silently drops navigation to the linked content (issue #36).
  *
  * Both methods take the X.3uq key-hash type, so they are matched structurally after locating
- * that type by its stable error string. The obfuscated class/method names therefore never
- * appear in this patch and it survives Instagram renaming them between releases.
+ * that type by its constructor signature and the literal 43 (Base64 SHA-256 length check).
+ * The obfuscated class/method names therefore never appear in this patch and it survives
+ * Instagram renaming them between releases.
  */
 private const val SIGNATURE_TRUST = "Lcom/feurstagram/extension/SignatureTrust;"
 
+// Matches the key-hash wrapper class (X.3uq) structurally: a small class whose
+// constructor accepts exactly one String and validates its length against 43
+// (the fixed length of a Base64-encoded SHA-256 certificate hash).  The error
+// string "Invalid SHA256 key hash" is not used here because Instagram has changed
+// it between releases; the length constant 43 is stable by definition.
 internal object KeyHashClassFingerprint : Fingerprint(
-    strings = listOf("Invalid SHA256 key hash"),
+    custom = { _, classDef ->
+        classDef.methods.count() <= 8 &&
+            classDef.methods.any { method ->
+                method.name == "<init>" &&
+                    method.parameterTypes.size == 1 &&
+                    method.parameterTypes[0].toString() == "Ljava/lang/String;" &&
+                    method.implementation?.instructions?.any { instruction ->
+                        instruction is NarrowLiteralInstruction &&
+                            (instruction as NarrowLiteralInstruction).narrowLiteral == 43
+                    } == true
+            }
+    },
 )
 
 /** Rewrites a method body so it simply returns `true`. */
