@@ -54,13 +54,13 @@ public final class InstantsGallery {
     private static final int TOP_OFFSET_DP = 8;
     private static final int FALLBACK_STATUS_DP = 24;
 
-    // Viewfinder frame measured from a 720x1280 screen recording of the live camera
-    // (about 3 px accurate there): left edge at 100 px, top at 275 px, 522 px wide and
-    // 527 px tall. Stored as fractions of the screen. Not calibrated on other phones.
-    private static final float FRAME_LEFT = 100f / 720f;
-    private static final float FRAME_TOP = 275f / 1280f;
-    private static final float FRAME_WIDTH = 522f / 720f;
-    private static final float FRAME_ASPECT = 527f / 522f;
+    // Viewfinder frame measured by eye (about 10 px accurate) from a 1080x2400 screenshot of
+    // the Android Instants camera: left edge at 45 px, top at 437 px, 990 px wide and square.
+    // Stored as fractions of the screen. Not calibrated on other screen sizes.
+    private static final float FRAME_LEFT = 45f / 1080f;
+    private static final float FRAME_TOP = 437f / 2400f;
+    static final float FRAME_WIDTH = 990f / 1080f;
+    static final float FRAME_ASPECT = 1f;
     // Grown on every side so no edge of the live preview shows past the photo.
     private static final int FRAME_BLEED_DP = 2;
 
@@ -385,8 +385,10 @@ public final class InstantsGallery {
 
     private static void syncOverlay(Activity activity) {
         Bitmap source;
+        float[] region;
         synchronized (LOCK) {
             source = pending;
+            region = pendingCrop == null ? null : pendingCrop.clone();
         }
         View existing = overlay.get();
         if (source == null) {
@@ -408,10 +410,9 @@ public final class InstantsGallery {
         int[] rect = frameRect(screen.widthPixels, screen.heightPixels, origin[0], origin[1],
                 Math.round(FRAME_BLEED_DP * density));
 
-        // The overlay is sized to the viewfinder rect. InstantsCropView draws solid black
-        // over its entire bounds first, then clips the photo to the squircle on top, so
-        // the live camera is hidden even in the corners outside the squircle shape.
-        InstantsCropView view = new InstantsCropView(activity, source,
+        // The overlay is sized to the viewfinder rect and clips the photo to the viewfinder
+        // shape, so the photo sits inside the frame the way the live preview does.
+        InstantsCropView view = new InstantsCropView(activity, source, region,
                 new InstantsCropView.Listener() {
                     @Override public void onCrop(float left, float top, float right, float bottom) {
                         setCrop(left, top, right, bottom);

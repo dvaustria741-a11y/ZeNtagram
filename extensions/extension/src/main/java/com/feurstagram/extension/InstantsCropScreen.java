@@ -17,8 +17,8 @@ import android.view.View;
  * covers everything outside the squircle frame; a white outline marks the
  * frame boundary so the user can see exactly what will be sent.
  *
- * The frame is centered and sized to match the actual Instants viewfinder
- * proportions (FRAME_W_FRACTION wide, FRAME_ASPECT tall).
+ * The frame is a centered rounded square with the viewfinder's width fraction,
+ * aspect and corner radius.
  */
 final class InstantsCropScreen extends View {
 
@@ -27,9 +27,8 @@ final class InstantsCropScreen extends View {
     }
 
     private static final float MAX_ZOOM        = 6f;
-    // Mirror the constants from InstantsGallery so the preview matches what will be sent.
-    private static final float FRAME_W_FRACTION = 522f / 720f;
-    private static final float FRAME_ASPECT     = 527f / 522f;
+    private static final float FRAME_W_FRACTION = InstantsGallery.FRAME_WIDTH;
+    private static final float FRAME_ASPECT     = InstantsGallery.FRAME_ASPECT;
 
     private final Bitmap   source;
     private final Listener listener;

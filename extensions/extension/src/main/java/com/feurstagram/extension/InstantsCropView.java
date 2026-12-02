@@ -11,10 +11,10 @@ import android.view.ScaleGestureDetector;
 import android.view.View;
 
 /**
- * The picked photo shown in place of the Instants viewfinder. It is sized to exactly
- * the viewfinder's bounding rect. It paints solid black first to cover the live camera
- * in the corners, then clips the photo to the viewfinder's squircle shape so the camera
- * is completely hidden. Drag to move, pinch to zoom, the round X discards.
+ * The picked photo shown in place of the Instants viewfinder. It is sized to the
+ * viewfinder's bounding rect and clips the photo to the viewfinder's rounded-square
+ * shape, so the photo fills the frame like the live preview. It starts at the crop
+ * chosen on the Position & Crop screen. Drag to move, pinch to zoom, the round X discards.
  */
 final class InstantsCropView extends View {
 
@@ -25,18 +25,17 @@ final class InstantsCropView extends View {
 
     private static final float MAX_ZOOM = 6f;
 
-    // Viewfinder corner radii as fractions of its width, measured from a screen recording
-    // of the live preview: tight at the top, wide at the bottom.
-    private static final float TOP_RADIUS     = 0.09f;
-    private static final float BOTTOM_RADIUS  = 0.32f;
+    // Viewfinder corner radius as a fraction of its width, estimated by eye from a 1080x2400
+    // screenshot of the live preview: the same on all four corners. Not calibrated further.
+    static final float CORNER_RADIUS = 0.30f;
     // Control-point length of a corner curve, as a fraction of its radius. A circle is 0.5523;
     // a larger value gives the softer, squircle-like corner the viewfinder has.
     private static final float CORNER_CONTROL = 0.62f;
 
     private final Bitmap   source;
+    private final float[]  region;
     private final Listener listener;
     private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-    private final Paint blackPaint  = new Paint();
     private final Paint chipPaint   = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint crossPaint  = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path  clip        = new Path();
@@ -52,15 +51,14 @@ final class InstantsCropView extends View {
     private float chipCy;
     private boolean chipDown;
 
-    InstantsCropView(Context context, Bitmap source, Listener listener) {
+    InstantsCropView(Context context, Bitmap source, float[] region, Listener listener) {
         super(context);
         this.source   = source;
+        this.region   = region;
         this.listener = listener;
 
         float density = context.getResources().getDisplayMetrics().density;
         chipRadius = 16 * density;
-
-        blackPaint.setColor(0xFF000000);
 
         chipPaint.setColor(0x99000000);
 
@@ -103,20 +101,18 @@ final class InstantsCropView extends View {
 
     /** The viewfinder outline for a {@code w} by {@code h} box, written into {@code out}. */
     static void squircle(Path out, float w, float h) {
-        float rt = Math.min(TOP_RADIUS    * w, Math.min(w, h) / 2f);
-        float rb = Math.min(BOTTOM_RADIUS * w, Math.min(w, h) / 2f);
-        float kt = CORNER_CONTROL * rt;
-        float kb = CORNER_CONTROL * rb;
+        float r = Math.min(CORNER_RADIUS * w, Math.min(w, h) / 2f);
+        float k = CORNER_CONTROL * r;
         out.reset();
-        out.moveTo(rt, 0);
-        out.lineTo(w - rt, 0);
-        out.cubicTo(w - rt + kt, 0,  w, rt - kt,  w, rt);
-        out.lineTo(w, h - rb);
-        out.cubicTo(w, h - rb + kb,  w - rb + kb, h,  w - rb, h);
-        out.lineTo(rb, h);
-        out.cubicTo(rb - kb, h,  0, h - rb + kb,  0, h - rb);
-        out.lineTo(0, rt);
-        out.cubicTo(0, rt - kt,  rt - kt, 0,  rt, 0);
+        out.moveTo(r, 0);
+        out.lineTo(w - r, 0);
+        out.cubicTo(w - r + k, 0,  w, r - k,  w, r);
+        out.lineTo(w, h - r);
+        out.cubicTo(w, h - r + k,  w - r + k, h,  w - r, h);
+        out.lineTo(r, h);
+        out.cubicTo(r - k, h,  0, h - r + k,  0, h - r);
+        out.lineTo(0, r);
+        out.cubicTo(0, r - k,  r - k, 0,  r, 0);
         out.close();
     }
 
@@ -128,6 +124,7 @@ final class InstantsCropView extends View {
         scale = cover;
         tx = (w - source.getWidth()  * scale) / 2f;
         ty = (h - source.getHeight() * scale) / 2f;
+        applyRegion(w, h);
         squircle(clip, w, h);
         float margin = chipRadius / 2f;
         chipCx = w - chipRadius - margin;
@@ -137,11 +134,6 @@ final class InstantsCropView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        // 1. Black fill over the whole view — covers the live camera in the corners
-        //    outside the squircle shape.
-        canvas.drawRect(0, 0, getWidth(), getHeight(), blackPaint);
-
-        // 2. Photo clipped to the squircle on top of the black.
         canvas.save();
         canvas.clipPath(clip);
         canvas.translate(tx, ty);
@@ -149,7 +141,6 @@ final class InstantsCropView extends View {
         canvas.drawBitmap(source, 0, 0, bitmapPaint);
         canvas.restore();
 
-        // 3. Discard chip (X button).
         canvas.drawCircle(chipCx, chipCy, chipRadius, chipPaint);
         float arm = chipRadius * 0.4f;
         canvas.drawLine(chipCx - arm, chipCy - arm, chipCx + arm, chipCy + arm, crossPaint);
@@ -172,6 +163,21 @@ final class InstantsCropView extends View {
         if (!scaleDetector.isInProgress()) dragDetector.onTouchEvent(event);
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) report();
         return true;
+    }
+
+    private void applyRegion(int w, int h) {
+        if (region == null || region.length != 4) return;
+        float bw = source.getWidth();
+        float bh = source.getHeight();
+        float regionW = (region[2] - region[0]) * bw;
+        float regionH = (region[3] - region[1]) * bh;
+        if (!(regionW >= 1f) || !(regionH >= 1f)) return;
+        float wanted = Math.max(w / regionW, h / regionH);
+        if (Float.isNaN(wanted) || Float.isInfinite(wanted)) return;
+        scale = Math.min(Math.max(wanted, cover), cover * MAX_ZOOM);
+        tx = -region[0] * bw * scale;
+        ty = -region[1] * bh * scale;
+        clamp();
     }
 
     private void clamp() {
