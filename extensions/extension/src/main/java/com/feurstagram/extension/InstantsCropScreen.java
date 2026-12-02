@@ -14,11 +14,11 @@ import android.view.View;
  * Full-screen crop/position preview shown before the photo is armed.
  *
  * The photo fills the view and can be dragged and pinched. A dark vignette
- * covers everything outside the squircle frame; a white outline marks the
+ * covers everything outside the square frame; a white outline marks the
  * frame boundary so the user can see exactly what will be sent.
  *
- * The frame is a centered rounded square with the viewfinder's width fraction,
- * aspect and corner radius.
+ * The frame is a centered sharp-cornered square with the viewfinder's width
+ * fraction and aspect.
  */
 final class InstantsCropScreen extends View {
 
@@ -35,7 +35,7 @@ final class InstantsCropScreen extends View {
     private final Paint bitmapPaint   = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint vignettePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint outlinePaint  = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path  squirclePath  = new Path();
+    private final Path  framePath  = new Path();
     private final Path  vignettePath  = new Path();
     private final ScaleGestureDetector scaleDetector;
     private final GestureDetector      dragDetector;
@@ -99,16 +99,13 @@ final class InstantsCropScreen extends View {
         frameL = (w - frameW) / 2;
         frameT = (h - frameH) / 2;
 
-        // Build squircle path translated to frame position.
-        Path local = new Path();
-        InstantsCropView.squircle(local, frameW, frameH);
-        squirclePath.reset();
-        squirclePath.addPath(local, frameL, frameT);
+        framePath.reset();
+        framePath.addRect(frameL, frameT, frameL + frameW, frameT + frameH, Path.Direction.CW);
 
-        // Vignette: full-view rect minus squircle interior (even-odd fill).
+        // Vignette: full-view rect minus the square frame interior (even-odd fill).
         vignettePath.reset();
         vignettePath.addRect(0, 0, w, h, Path.Direction.CW);
-        vignettePath.addPath(squirclePath);
+        vignettePath.addPath(framePath);
         vignettePath.setFillType(Path.FillType.EVEN_ODD);
 
         // Cover: photo fills the frame at minimum scale.
@@ -129,11 +126,11 @@ final class InstantsCropScreen extends View {
         canvas.drawBitmap(source, 0, 0, bitmapPaint);
         canvas.restore();
 
-        // 2. Dark vignette outside the squircle.
+        // 2. Dark vignette outside the square frame.
         canvas.drawPath(vignettePath, vignettePaint);
 
-        // 3. White squircle outline.
-        canvas.drawPath(squirclePath, outlinePaint);
+        // 3. White square outline.
+        canvas.drawPath(framePath, outlinePaint);
     }
 
     @Override
@@ -148,7 +145,7 @@ final class InstantsCropScreen extends View {
 
     private void clamp() {
         scale = Math.min(Math.max(scale, cover), cover * MAX_ZOOM);
-        // Photo must always cover the frame rect so no black shows inside the squircle.
+        // Photo must always cover the frame rect so no black shows inside the frame.
         float maxTx = (float) frameL;
         float minTx = frameL + frameW - source.getWidth()  * scale;
         float maxTy = (float) frameT;
