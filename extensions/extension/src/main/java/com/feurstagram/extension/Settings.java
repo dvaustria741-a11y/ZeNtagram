@@ -25,6 +25,11 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.AccelerateInterpolator;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -37,6 +42,7 @@ import android.widget.Toast;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Feurstagram settings, shown as a full-screen page when the Home tab (or, with
@@ -839,6 +845,11 @@ public final class Settings {
         LinearLayout probe = addSection(context, column, "Instants probe");
         addRow(context, probe, "Record response structure", "instants_probe", InstantsProbe.isEnabled());
         sealGroup(context, probe);
+
+        LinearLayout fakeLocGroup = addSection(context, column, "Fake location");
+        addRow(context, fakeLocGroup, "Spoof GPS location", "fake_location_enabled", Config.isFakeLocationEnabled());
+        addMapPickerRow(context, fakeLocGroup);
+        sealGroup(context, fakeLocGroup);
     }
 
     private static String privacySummary() {
@@ -846,9 +857,13 @@ public final class Settings {
         for (String key : new String[] {"ghost_dm_seen", "ghost_typing", "ghost_story_views"}) {
             if (Config.getBlocked(key, false)) ghost++;
         }
-        return (Config.isTelemetryBlocked() ? "Telemetry blocked" : "Telemetry allowed")
+        String base = (Config.isTelemetryBlocked() ? "Telemetry blocked" : "Telemetry allowed")
                 + (ghost == 0 ? "" : ", ghost mode " + ghost + " of 3")
                 + (ScreenCapture.isEnabled() ? ", screenshots allowed" : "");
+        if (Config.isFakeLocationEnabled()) {
+            base += ", location spoofed";
+        }
+        return base;
     }
 
     private static void buildUpdates(Context context, LinearLayout column) {
@@ -1331,6 +1346,158 @@ public final class Settings {
         return row;
     }
 
+    // --- Map picker row -------------------------------------------------------
+
+    /**
+     * A settings row with a "Pick on map" button that opens a full-screen OSM/Leaflet
+     * WebView dialog. Dropping a pin and tapping Confirm writes the chosen lat/lng
+     * directly to Config and marks a restart as needed.
+     */
+    private static void addMapPickerRow(Context context, LinearLayout parent) {
+        double lat = Config.getFakeLat();
+        double lng = Config.getFakeLng();
+
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(context, 20), dp(context, 14), dp(context, 20), dp(context, 14));
+
+        TextView coordLabel = new TextView(context);
+        coordLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        coordLabel.setTextColor(ON_SURFACE_VARIANT);
+        coordLabel.setText(formatCoords(lat, lng));
+        row.addView(coordLabel);
+
+        Button pick = makeButton(context, "Pick on map", SURFACE_CONTAINER_HIGH, ON_SURFACE, true);
+        LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pickLp.setMargins(0, dp(context, 10), 0, 0);
+        pick.setOnClickListener(v -> showMapPickerDialog(context, coordLabel));
+        row.addView(pick, pickLp);
+
+        parent.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private static String formatCoords(double lat, double lng) {
+        return String.format(Locale.US, "%.6f, %.6f", lat, lng);
+    }
+
+    /**
+     * Full-screen dialog: OSM tiles via Leaflet (loaded from cdnjs, no bundled assets),
+     * a draggable pin centred on the last saved coords, and a Confirm button that
+     * calls back into Java via a JavascriptInterface to write Config and dismiss.
+     *
+     * WebView is used because Instagram's process already has WebView loaded; no
+     * external dependency is needed. JavaScript is enabled only for this dialog
+     * and only while it is showing.
+     */
+    private static void showMapPickerDialog(Context context, TextView coordLabel) {
+        double initLat = Config.getFakeLat();
+        double initLng = Config.getFakeLng();
+
+        Dialog dialog = new Dialog(context, android.R.style.Theme_Material_NoActionBar);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        styleWindow(dialog, SURFACE, 0f);
+
+        FrameLayout root = new FrameLayout(context);
+        root.setBackgroundColor(SURFACE);
+
+        WebView webView = new WebView(context);
+        WebSettings ws = webView.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(false);
+        ws.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebViewClient(new WebViewClient());
+
+        final boolean[] confirmed = {false};
+
+        webView.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void onConfirm(double lat, double lng) {
+                confirmed[0] = true;
+                Config.setFakeLat(lat);
+                Config.setFakeLng(lng);
+                Config.setNeedsRestart();
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                    coordLabel.setText(formatCoords(lat, lng));
+                    dialog.dismiss();
+                });
+            }
+        }, "FakeLocationBridge");
+
+        root.addView(webView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Leaflet from cdnjs — same CDN Instagram already allows in its own WebViews.
+        // The HTML is self-contained: no bundled assets, no server.
+        String html = buildMapHtml(initLat, initLng);
+        webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+
+        dialog.setOnDismissListener(d -> {
+            webView.removeJavascriptInterface("FakeLocationBridge");
+            webView.destroy();
+        });
+
+        dialog.setContentView(root);
+        dialog.show();
+    }
+
+    private static String buildMapHtml(double initLat, double initLng) {
+        return "<!DOCTYPE html>" +
+            "<html>" +
+            "<head>" +
+            "<meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'>" +
+            "<link rel='stylesheet' href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'/>" +
+            "<script src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'></script>" +
+            "<style>" +
+            "* { margin:0; padding:0; box-sizing:border-box; }" +
+            "html,body { width:100%; height:100%; background:#0E0E0E; font-family:sans-serif; }" +
+            "#map { width:100%; height:calc(100% - 72px); }" +
+            "#bar { position:fixed; bottom:0; left:0; right:0; height:72px;" +
+            "  background:#1B1B1B; display:flex; align-items:center; padding:0 16px; gap:12px; }" +
+            "#coords { flex:1; color:#ABABAB; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }" +
+            "#confirm { background:#FFFFFF; color:#101010; border:none; border-radius:200px;" +
+            "  height:48px; padding:0 28px; font-size:15px; font-weight:500; cursor:pointer; }" +
+            "</style>" +
+            "</head>" +
+            "<body>" +
+            "<div id='map'></div>" +
+            "<div id='bar'>" +
+            "  <span id='coords'>" + formatCoords(initLat, initLng) + "</span>" +
+            "  <button id='confirm'>Confirm</button>" +
+            "</div>" +
+            "<script>" +
+            "var lat=" + initLat + ", lng=" + initLng + ";" +
+            "var map=L.map('map',{zoomControl:true,attributionControl:true}).setView([lat,lng],13);" +
+            "L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'," +
+            "  {attribution:'&copy; OpenStreetMap contributors',maxZoom:19}).addTo(map);" +
+            "var marker=L.marker([lat,lng],{draggable:true}).addTo(map);" +
+            "function updateCoords(la,ln){" +
+            "  lat=la; lng=ln;" +
+            "  document.getElementById('coords').textContent=la.toFixed(6)+', '+ln.toFixed(6);" +
+            "}" +
+            "marker.on('dragend',function(e){" +
+            "  var p=e.target.getLatLng();" +
+            "  updateCoords(p.lat,p.lng);" +
+            "});" +
+            "map.on('click',function(e){" +
+            "  marker.setLatLng(e.latlng);" +
+            "  updateCoords(e.latlng.lat,e.latlng.lng);" +
+            "});" +
+            "document.getElementById('confirm').addEventListener('click',function(){" +
+            "  if(window.FakeLocationBridge){" +
+            "    window.FakeLocationBridge.onConfirm(lat,lng);" +
+            "  }" +
+            "});" +
+            "</script>" +
+            "</body>" +
+            "</html>";
+    }
+
+    // -------------------------------------------------------------------------
+
     private static void addRow(Context context, LinearLayout parent, String label, String key, boolean value) {
         addRow(context, parent, label, key, value, null);
     }
@@ -1384,7 +1551,7 @@ public final class Settings {
         if (key.equals("instants_probe")) {
             return "While on, saves the shape of Instagram's responses (keys and link hosts only, no names, messages or tokens) to a text file in Downloads. Turn it on, view some instants, turn it off, then send the file.";
         }
-        if (key.equals("ghost_typing")) return "People don't see “typing…” while you write to them.";
+        if (key.equals("ghost_typing")) return "People don't see \u201ctyping\u2026\u201d while you write to them.";
         if (key.equals("ghost_story_views")) {
             return "Watch stories without appearing in their viewers. Rings still turn grey for you.";
         }
@@ -1392,7 +1559,7 @@ public final class Settings {
             return "Stop the usage analytics Instagram uploads in the background. Sign-in, security checks and messages are not affected. Stays reversible under the permanent lock.";
         }
         if (key.equals("limit_following_feed")) return "Show only accounts you follow (needs the feed unblocked).";
-        if (key.equals("hide_toasts")) return "Hide every Instagram popup, including “couldn’t refresh feed”.";
+        if (key.equals("hide_toasts")) return "Hide every Instagram popup, including \u201ccouldn\u2019t refresh feed\u201d.";
         if (key.equals("force_sdr")) return "Keep blacks deep by stopping Instagram forcing HDR on the UI.";
         if (key.equals("grayscale")) {
             return "Show Instagram without colour: interface, photos and videos. Only on screen; what you save or share keeps its colours.";
@@ -1407,6 +1574,9 @@ public final class Settings {
             return "Show this icon in the navigation bar. These settings open from the Feurstagram icon at the top of your profile, or by long-pressing the first icon.";
         }
         if (key.startsWith("nav_show_")) return "Show this icon in the navigation bar.";
+        if (key.equals("fake_location_enabled")) {
+            return "Replace every GPS fix Instagram reads with the coordinates below. Affects the location tag, map view and any feature that calls getLastKnownLocation.";
+        }
         return "Hide this surface in Instagram.";
     }
 
