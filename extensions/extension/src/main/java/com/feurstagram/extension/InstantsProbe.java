@@ -107,7 +107,7 @@ final class InstantsProbe {
             if (uri == null || uri.getPath() == null || !isEnabled()) return;
             synchronized (LOCK) {
                 startSession();
-                String key = uri.getHost() + " " + uri.getPath();
+                String key = uri.getHost() + " " + cleanPath(uri.getPath());
                 if (REQUESTS.size() >= MAX_INDEX_PATHS && !REQUESTS.containsKey(key)) return;
                 Integer n = REQUESTS.get(key);
                 REQUESTS.put(key, n == null ? 1 : n + 1);
@@ -130,7 +130,7 @@ final class InstantsProbe {
                 startSession();
                 int seen = SAMPLES.containsKey(path) ? SAMPLES.get(path) : 0;
                 SAMPLES.put(path, seen + 1);
-                content.append("## ").append(path).append(" http=").append(status)
+                content.append("## ").append(cleanPath(path)).append(" http=").append(status)
                         .append(" bytes=").append(body.length)
                         .append(" query=").append(queryNames(uri.getRawQuery())).append('\n');
                 if (!json) {
@@ -338,6 +338,11 @@ final class InstantsProbe {
         }
         if (KEEP_VALUE.contains(key) && SAFE_VALUE.matcher(value).matches()) return "str=" + value;
         return "str(" + value.length() + ")";
+    }
+
+    /** A request path with long digit runs (account, track and media ids) replaced by {@code <id>}. Pure. */
+    static String cleanPath(String path) {
+        return path == null ? "" : path.replaceAll("[0-9]{5,}", "<id>");
     }
 
     /** The parameter names of a raw query, comma separated; values are dropped. */
