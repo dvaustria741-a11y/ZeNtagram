@@ -835,6 +835,10 @@ public final class Settings {
         LinearLayout screenshots = addSection(context, column, "Screenshots");
         addRow(context, screenshots, "Allow screenshots everywhere", "allow_screenshots", ScreenCapture.isEnabled());
         sealGroup(context, screenshots);
+
+        LinearLayout probe = addSection(context, column, "Instants probe");
+        addRow(context, probe, "Record response structure", "instants_probe", InstantsProbe.isEnabled());
+        sealGroup(context, probe);
     }
 
     private static String privacySummary() {
@@ -1376,6 +1380,9 @@ public final class Settings {
         }
         if (key.equals("allow_screenshots")) {
             return "Remove Instagram's screenshot and screen-recording block in chats, stories and other protected screens. Applies after the restart.";
+        }
+        if (key.equals("instants_probe")) {
+            return "While on, saves the shape of Instagram's responses (keys and link hosts only, no names, messages or tokens) to a text file in Downloads. Turn it on, view some instants, turn it off, then send the file.";
         }
         if (key.equals("ghost_typing")) return "People don't see “typing…” while you write to them.";
         if (key.equals("ghost_story_views")) {
