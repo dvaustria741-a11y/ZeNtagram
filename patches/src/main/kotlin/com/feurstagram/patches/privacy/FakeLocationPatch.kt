@@ -9,6 +9,7 @@ import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
@@ -24,6 +25,12 @@ private const val LOCATION = "Landroid/location/Location;"
 private const val LOCATION_RESULT = "Lcom/google/android/gms/location/LocationResult;"
 private const val STRING = "Ljava/lang/String;"
 private const val LOOPER = "Landroid/os/Looper;"
+private const val CANCELLATION_SIGNAL = "Landroid/os/CancellationSignal;"
+private const val EXECUTOR = "Ljava/util/concurrent/Executor;"
+private const val CONSUMER = "Ljava/util/function/Consumer;"
+private const val FUSED_CLIENT = "Lcom/google/android/gms/location/FusedLocationProviderClient;"
+private const val FUSED_API = "Lcom/google/android/gms/location/FusedLocationProviderApi;"
+private const val GMS_TASK = "Lcom/google/android/gms/tasks/Task;"
 
 private val logger = Logger.getLogger("FakeLocationPatch")
 
@@ -62,6 +69,14 @@ private val LOCATION_REROUTES = listOf(
         "$FAKE_LOCATION->requestSingleUpdate(${LOCATION_MANAGER}${STRING}${LOCATION_LISTENER}${LOOPER})V",
     ),
     LocationReroute(
+        "getCurrentLocation", listOf(STRING, CANCELLATION_SIGNAL, EXECUTOR, CONSUMER),
+        "$FAKE_LOCATION->getCurrentLocation(${LOCATION_MANAGER}${STRING}${CANCELLATION_SIGNAL}${EXECUTOR}${CONSUMER})V",
+    ),
+    LocationReroute(
+        "requestLocationUpdates", listOf(STRING, "J", "F", EXECUTOR, LOCATION_LISTENER),
+        "$FAKE_LOCATION->requestLocationUpdates(${LOCATION_MANAGER}${STRING}JF${EXECUTOR}${LOCATION_LISTENER})V",
+    ),
+    LocationReroute(
         "removeUpdates", listOf(LOCATION_LISTENER),
         "$FAKE_LOCATION->removeUpdates(${LOCATION_MANAGER}${LOCATION_LISTENER})V",
     ),
@@ -73,6 +88,35 @@ private fun Instruction.locationReroute(): LocationReroute? {
     if (ref.definingClass != LOCATION_MANAGER) return null
     val params = ref.parameterTypes.map(CharSequence::toString)
     return LOCATION_REROUTES.firstOrNull { it.name == ref.name && it.parameterTypes == params }
+}
+
+/**
+ * Play Services reads that return a value instead of calling back. The original call stays;
+ * the code inserted after its move-result-object swaps the returned value for the fake one.
+ */
+private class FusedHook(val resultSmali: (String) -> String)
+
+private fun Instruction.fusedHook(): FusedHook? {
+    val interfaceCall = opcode == Opcode.INVOKE_INTERFACE || opcode == Opcode.INVOKE_INTERFACE_RANGE
+    val virtualCall = opcode == Opcode.INVOKE_VIRTUAL || opcode == Opcode.INVOKE_VIRTUAL_RANGE
+    if (!interfaceCall && !virtualCall) return null
+    val ref = (this as? ReferenceInstruction)?.reference as? MethodReference ?: return null
+    return when {
+        ref.definingClass == FUSED_CLIENT && ref.returnType == GMS_TASK &&
+            (ref.name == "getLastLocation" || ref.name == "getCurrentLocation") ->
+            FusedHook { reg ->
+                "invoke-static/range { $reg .. $reg }, " +
+                    "$FAKE_LOCATION->interceptTask(Ljava/lang/Object;)Ljava/lang/Object;\n" +
+                    "move-result-object $reg\n" +
+                    "check-cast $reg, $GMS_TASK"
+            }
+        ref.definingClass == FUSED_API && ref.name == "getLastLocation" && ref.returnType == LOCATION ->
+            FusedHook { reg ->
+                "invoke-static/range { $reg .. $reg }, $FAKE_LOCATION->intercept(${LOCATION})${LOCATION}\n" +
+                    "move-result-object $reg"
+            }
+        else -> null
+    }
 }
 
 /**
@@ -119,6 +163,7 @@ val fakeLocationPatch = bytecodePatch(
         var rerouted = 0
         var changedCallbacks = 0
         var resultCallbacks = 0
+        var fusedHooked = 0
 
         classDefForEach classes@{ classDef ->
             // Our own helper legitimately calls these methods; rewriting them would recurse.
@@ -128,7 +173,7 @@ val fakeLocationPatch = bytecodePatch(
                 val impl = method.implementation ?: return@any false
                 method.isLocationChangedCallback() ||
                     method.isLocationResultCallback() ||
-                    impl.instructions.any { it.locationReroute() != null }
+                    impl.instructions.any { it.locationReroute() != null || it.fusedHook() != null }
             }
             if (!touches) return@classes
 
@@ -144,6 +189,19 @@ val fakeLocationPatch = bytecodePatch(
                     val insn = method.instructions[index]
                     method.replaceInstruction(index, insn.staticCall(reroute.replacement))
                     rerouted++
+                }
+
+                // 1b. Play Services return values. Inserts shift later indices, so go last to first.
+                val fusedTargets = method.instructions.withIndex()
+                    .mapNotNull { (index, insn) -> insn.fusedHook()?.let { index to it } }
+                    .toList()
+                    .asReversed()
+                for ((index, hook) in fusedTargets) {
+                    val next = method.instructions.getOrNull(index + 1) ?: continue
+                    if (next.opcode != Opcode.MOVE_RESULT_OBJECT) continue
+                    val reg = "v${(next as OneRegisterInstruction).registerA}"
+                    method.addInstructions(index + 2, hook.resultSmali(reg))
+                    fusedHooked++
                 }
 
                 // 2. Callbacks, hooked after the call sites because they insert at index 0.
@@ -169,11 +227,12 @@ val fakeLocationPatch = bytecodePatch(
 
         logger.info(
             "Fake location: $rerouted LocationManager call sites rerouted, " +
-                "$changedCallbacks onLocationChanged and $resultCallbacks onLocationResult callbacks hooked",
+                "$changedCallbacks onLocationChanged and $resultCallbacks onLocationResult callbacks hooked, " +
+                "$fusedHooked Play Services return values hooked",
         )
 
         // Fail visibly: a patch that found nothing would otherwise ship a toggle that does nothing.
-        if (rerouted + changedCallbacks + resultCallbacks == 0) {
+        if (rerouted + changedCallbacks + resultCallbacks + fusedHooked == 0) {
             throw PatchException("Fake location: no location call sites or callbacks found in this build")
         }
     }

@@ -5,6 +5,7 @@ import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
@@ -17,6 +18,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 
 /**
  * Fake location for Instagram's map, location tag and live location sharing.
@@ -127,6 +130,41 @@ public final class FakeLocation {
         manager.removeUpdates(listener);
     }
 
+    /**
+     * API 30 one-shot read. Spoofing answers on the caller's executor; otherwise the real
+     * method is called by reflection because it is newer than the compile-time SDK may be.
+     */
+    public static void getCurrentLocation(LocationManager manager, String provider,
+                                          CancellationSignal signal, Executor executor,
+                                          Consumer<Location> consumer) {
+        Location fake = build(provider);
+        if (fake != null && executor != null && consumer != null) {
+            logOnce("getCurrentLocation");
+            executor.execute(() -> consumer.accept(fake));
+            return;
+        }
+        try {
+            Method real = LocationManager.class.getMethod("getCurrentLocation", String.class,
+                    CancellationSignal.class, Executor.class, Consumer.class);
+            real.invoke(manager, provider, signal, executor, consumer);
+        } catch (Throwable t) {
+            Log.w(TAG, "getCurrentLocation passthrough failed: " + t);
+        }
+    }
+
+    /** API 31 overload with an executor. Wraps the listener and calls the real method by reflection. */
+    public static void requestLocationUpdates(LocationManager manager, String provider,
+                                              long minTimeMs, float minDistanceM,
+                                              Executor executor, LocationListener listener) {
+        try {
+            Method real = LocationManager.class.getMethod("requestLocationUpdates", String.class,
+                    long.class, float.class, Executor.class, LocationListener.class);
+            real.invoke(manager, provider, minTimeMs, minDistanceM, executor, wrap(listener));
+        } catch (Throwable t) {
+            Log.w(TAG, "requestLocationUpdates(executor) passthrough failed: " + t);
+        }
+    }
+
     // --- Play Services -----------------------------------------------------------
 
     /**
@@ -156,6 +194,29 @@ public final class FakeLocation {
             logOnce("locationResult-failed");
             Log.w(TAG, "LocationResult.create failed: " + t);
             return locationResult;
+        }
+    }
+
+    /**
+     * Call right after a Play Services {@code Task<Location>} is returned (getLastLocation,
+     * getCurrentLocation). When spoofing, returns an already-completed task holding the fake
+     * fix; otherwise the original task. Tasks is not in the compile-time SDK, so this is reflective.
+     */
+    public static Object interceptTask(Object task) {
+        Location fake = build(LocationManager.GPS_PROVIDER);
+        if (fake == null) return task;
+        try {
+            ClassLoader loader = task != null
+                    ? task.getClass().getClassLoader() : FakeLocation.class.getClassLoader();
+            Class<?> tasks = Class.forName("com.google.android.gms.tasks.Tasks", true, loader);
+            Object spoofed = tasks.getMethod("forResult", Object.class).invoke(null, fake);
+            if (spoofed == null) return task;
+            logOnce("fusedTask");
+            return spoofed;
+        } catch (Throwable t) {
+            logOnce("fusedTask-failed");
+            Log.w(TAG, "Tasks.forResult failed: " + t);
+            return task;
         }
     }
 
