@@ -11,6 +11,8 @@ import java.util.WeakHashMap;
 public final class ResponseFilter {
     private ResponseFilter() {}
 
+    private static final int FOLLOW_LIST_CAP = 8 * 1024 * 1024;
+
     // A dispatcher belongs to one request, including its ordered body callbacks.
     // Weak keys also release state if cancellation never dispatches a terminal event.
     private static final Map<Object, State> RESPONSES =
@@ -27,9 +29,11 @@ public final class ResponseFilter {
         boolean capture = DebugBridge.shouldCapture(uri == null ? null : uri.getPath());
         // An opened reel's own request is followed to its end, see Block.awaitOpenedReels.
         boolean openedReel = uri != null && Block.isOpenedReel(uri);
-        if (hide || capture || openedReel || DebugBridge.isNetworkTraceEnabled()) {
+        boolean followList = status >= 200 && status < 300 && FollowLists.isList(uri);
+        if (hide || capture || openedReel || followList || DebugBridge.isNetworkTraceEnabled()) {
             State state = new State(uri, status, hide);
             state.uri = uri;
+            if (followList) state.followList = new java.io.ByteArrayOutputStream();
             state.waitForOpenedReel = hide && Block.isReelChaining(uri);
             if (capture) state.capture = new java.io.ByteArrayOutputStream();
             RESPONSES.put(dispatcher, state);
@@ -50,6 +54,16 @@ public final class ResponseFilter {
             ByteBuffer copy = body.duplicate();
             while (copy.hasRemaining()) state.capture.write(copy.get());
         }
+        if (state.followList != null) {
+            if (state.followList.size() + body.remaining() > FOLLOW_LIST_CAP) {
+                state.followList = null;
+            } else {
+                ByteBuffer copy = body.duplicate();
+                byte[] chunk = new byte[copy.remaining()];
+                copy.get(chunk);
+                state.followList.write(chunk, 0, chunk.length);
+            }
+        }
         ByteBuffer delivered = state.filter == null ? body : state.filter.filter(body);
         state.delivered += delivered.remaining();
         return delivered;
@@ -61,6 +75,13 @@ public final class ResponseFilter {
     private static void finish(Object dispatcher, String event) {
         State state = RESPONSES.remove(dispatcher);
         if (state != null && state.uri != null && Block.isOpenedReel(state.uri)) Block.openedReelDone(state.uri);
+        if (state != null && state.followList != null && "complete".equals(event)) {
+            try {
+                FollowLists.onList(state.uri, state.followList.toByteArray());
+            } catch (Throwable ignored) {
+                // reading the lists must never touch the response
+            }
+        }
         if (state != null && state.capture != null) DebugBridge.saveCapture(state.path, state.capture.toByteArray());
         if (state != null && "complete".equals(event)) {
             DebugBridge.recordResponse(state.path, state.status, state.received, state.delivered,
@@ -80,6 +101,7 @@ public final class ResponseFilter {
         final JsonContentFilter filter;
         long received, delivered;
         java.io.ByteArrayOutputStream capture;
+        java.io.ByteArrayOutputStream followList;
         URI uri;
         boolean waitForOpenedReel;
         State(URI uri, int status, boolean hide) {
