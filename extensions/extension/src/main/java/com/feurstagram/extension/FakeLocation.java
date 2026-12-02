@@ -5,6 +5,8 @@ import android.location.LocationManager;
 import android.os.Build;
 import android.os.Bundle;
 
+import java.lang.reflect.Method;
+
 /**
  * Fake location spoofing for Instagram's map features (story location tag,
  * Maps sharing, the "Add location" tagger).
@@ -63,9 +65,13 @@ public final class FakeLocation {
         if (Build.VERSION.SDK_INT >= 17) {
             loc.setElapsedRealtimeNanos(android.os.SystemClock.elapsedRealtimeNanos());
         }
-        // Mark as a mock fix so the OS mock-location flag is consistent.
-        if (Build.VERSION.SDK_INT >= 18) {
-            loc.setIsFromMockProvider(true);
+        // setIsFromMockProvider is a @hide method not in the public SDK jar;
+        // call it via reflection so javac does not reject the build.
+        try {
+            Method m = Location.class.getMethod("setIsFromMockProvider", boolean.class);
+            m.invoke(loc, true);
+        } catch (Throwable ignored) {
+            // Not available on this device/build — omit the mock flag silently.
         }
         Bundle extras = new Bundle();
         extras.putInt("satellites", 8);
