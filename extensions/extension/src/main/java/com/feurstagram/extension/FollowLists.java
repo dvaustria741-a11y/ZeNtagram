@@ -102,6 +102,22 @@ final class FollowLists {
         return query == null || query.isEmpty();
     }
 
+    private static final Object NOTE_LOCK = new Object();
+    private static final List<String> NOTES = new ArrayList<>();
+
+    /** Remembers the shape (digits replaced by #) of the last few follow-related request paths. */
+    static void noteRequest(URI uri) {
+        if (uri == null || uri.getPath() == null) return;
+        String path = uri.getPath();
+        if (!path.toLowerCase(Locale.ROOT).contains("follow")) return;
+        String shape = path.replaceAll("\\d+", "#");
+        synchronized (NOTE_LOCK) {
+            if (NOTES.contains(shape)) return;
+            NOTES.add(shape);
+            if (NOTES.size() > 4) NOTES.remove(0);
+        }
+    }
+
     static void onList(URI uri, byte[] body) {
         if (uri == null || body == null || !isList(uri)) return;
         Matcher match = LIST_PATH.matcher(uri.getPath());
@@ -344,11 +360,14 @@ final class FollowLists {
             Button fetch = Settings.makeButton(context,
                     FollowListsFetcher.isRunning() ? "Fetching…" : "Fetch lists automatically",
                     Settings.PRIMARY, Settings.ON_PRIMARY, true);
+            fetch.setEnabled(!FollowListsFetcher.isRunning());
             fetch.setOnClickListener(v -> {
                 if (!FollowListsFetcher.isRunning()) {
-                    FollowListsFetcher.start(context);
                     fetch.setText("Fetching…");
                     fetch.setEnabled(false);
+                    FollowListsFetcher.start(context, () -> {
+                        if (column.isAttachedToWindow()) build(context, column);
+                    });
                 }
             });
             LinearLayout.LayoutParams fetchParams = new LinearLayout.LayoutParams(
@@ -363,6 +382,16 @@ final class FollowLists {
             Settings.body(help);
             help.setPadding(Settings.dp(context, 4), Settings.dp(context, 8), Settings.dp(context, 4), 0);
             column.addView(help);
+
+            String note = fetchNote();
+            if (note != null) {
+                TextView details = new TextView(context);
+                details.setText(note);
+                Settings.body(details);
+                details.setTextSize(12f);
+                details.setPadding(Settings.dp(context, 4), Settings.dp(context, 16), Settings.dp(context, 4), 0);
+                column.addView(details);
+            }
         } else {
             Set<String> followerIds = new HashSet<>(lists.followers.keySet());
             List<User> missing = notFollowingBack(lists.following.values(), followerIds);
@@ -410,6 +439,19 @@ final class FollowLists {
         } else {
             Settings.sealGroup(context, group);
         }
+    }
+
+    /** What to show under the button: how the last fetch ended and why no session was captured. */
+    private static String fetchNote() {
+        StringBuilder sb = new StringBuilder();
+        String status = FollowListsFetcher.lastStatus();
+        if (status != null) sb.append("Last fetch: ").append(status).append('\n');
+        if (SessionCapture.latest() == null) sb.append(SessionCapture.diagnostics()).append('\n');
+        synchronized (NOTE_LOCK) {
+            if (NOTES.isEmpty()) sb.append("No follow-related request seen yet since the app started.");
+            else sb.append("Follow-related requests seen: ").append(NOTES);
+        }
+        return sb.toString();
     }
 
     private static String listStatus(Lists lists, boolean followers) {

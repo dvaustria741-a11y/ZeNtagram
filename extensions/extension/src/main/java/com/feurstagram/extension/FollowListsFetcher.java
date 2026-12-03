@@ -74,6 +74,8 @@ public final class FollowListsFetcher {
     /** True while a fetch is in progress — prevents double-taps. */
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
 
+    private static volatile String lastStatus;
+
     private FollowListsFetcher() {}
 
     // -------------------------------------------------------------------------
@@ -85,12 +87,17 @@ public final class FollowListsFetcher {
      * completion. Safe to call from the main thread.
      */
     public static void start(Context context) {
+        start(context, null);
+    }
+
+    /** As {@link #start(Context)}; {@code onFinished} runs on the main thread when the fetch ends. */
+    public static void start(Context context, Runnable onFinished) {
         if (!RUNNING.compareAndSet(false, true)) {
             Toast.makeText(context, "Fetch already in progress…", Toast.LENGTH_SHORT).show();
             return;
         }
         Context app = context.getApplicationContext();
-        new Thread(() -> run(app), "feurstagram-follow-fetch").start();
+        new Thread(() -> run(app, onFinished), "feurstagram-follow-fetch").start();
     }
 
     public static boolean isRunning() {
@@ -101,12 +108,11 @@ public final class FollowListsFetcher {
     // Core
     // -------------------------------------------------------------------------
 
-    private static void run(Context context) {
+    private static void run(Context context, Runnable onFinished) {
         try {
             Auth auth = readAuth();
             if (auth == null) {
-                postToast(context, "No Instagram session captured yet. Scroll your feed or open a "
-                        + "chat once, then tap Fetch again.");
+                finish(context, "No session captured. Details are on this page.");
                 return;
             }
             postToast(context, "Fetching your follow lists…");
@@ -114,15 +120,26 @@ public final class FollowListsFetcher {
             fetchList(auth, true);   // followers
             fetchList(auth, false);  // following
 
-            postToast(context, "Done \u2014 tap \"Not following back\" to see the result.");
+            finish(context, "Done.");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            postToast(context, "Fetch interrupted.");
+            finish(context, "Fetch interrupted.");
         } catch (Throwable t) {
-            postToast(context, "Fetch failed: " + shortMessage(t));
+            finish(context, "Fetch failed: " + shortMessage(t));
         } finally {
             RUNNING.set(false);
+            if (onFinished != null) MAIN.post(onFinished);
         }
+    }
+
+    private static void finish(Context context, String message) {
+        lastStatus = message;
+        postToast(context, message);
+    }
+
+    /** How the last fetch ended, or null if none ran since the process started. */
+    static String lastStatus() {
+        return lastStatus;
     }
 
     /**

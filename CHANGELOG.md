@@ -23,6 +23,11 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Fixed
 
+- **Fetch lists automatically** no longer stays on "Fetching…" after it fails, and the page
+  rebuilds itself when a fetch ends. When no session was captured, the page now shows what the
+  hook saw (the request class, its field names and types, header names only, never values) and
+  which follow-related request paths Instagram sent. `SessionCapture` also looks deeper for the
+  headers and accepts flat String arrays.
 - **Instants gallery photo** now fills the whole viewfinder. The overlay uses the viewfinder's
   measured position, size and squircle outline instead of a smaller rounded rectangle, so the
   live preview no longer shows around the picked photo.

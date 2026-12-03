@@ -119,6 +119,7 @@ public final class Block {
     public static void onRequest(URI uri) throws IOException {
         if (uri == null) return;
         InstantsProbe.noteRequest(uri);
+        FollowLists.noteRequest(uri);
         String path = uri.getPath();
         boolean telemetry = Config.isTelemetryBlocked() && isTelemetry(path);
         // Story views belong to ghost mode, never to the telemetry switch.

@@ -10,8 +10,10 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Remembers the headers of the last request Instagram's own network layer sent to its
@@ -21,9 +23,10 @@ import java.util.Map;
  *
  * <p>The hook ({@code NetworkBlockPatch}) hands over the Tigon request object before its
  * URI is read. Its class is obfuscated and its layout is not known here, so the request is
- * inspected reflectively: any field (one level deeper at most) that holds a map or a list
- * of name/value pairs containing an {@code authorization} entry is taken as the headers.
- * If this build keeps the headers somewhere else, nothing is captured and the fetcher says so.
+ * inspected reflectively: any field (up to three levels deeper, a bounded number of objects) that holds a map, a flat
+ * name/value String array or a list of name/value pairs containing an {@code authorization}
+ * entry is taken as the headers. If this build keeps the headers somewhere else, nothing is
+ * captured and {@link #diagnostics()} says what the request looks like.
  *
  * <p>The headers stay in memory only: never logged, stored or sent anywhere but back to
  * Instagram's API host.
@@ -46,16 +49,28 @@ public final class SessionCapture {
     private static final long REFRESH_MS = 30_000L;
     private static final int MAX_FIELDS = 64;
     private static final int MAX_ENTRIES = 256;
+    private static final int MAX_DEPTH = 3;
+    private static final int MAX_NODES = 200;
 
     private static volatile Session latest;
+    private static volatile String diagnostics = "No Instagram request has reached the hook yet.";
     private static int misses;
     private static int calls;
+    private static int seen;
 
     private SessionCapture() {}
 
     /** The last captured session, or null if none has been seen since the process started. */
     static Session latest() {
         return latest;
+    }
+
+    /**
+     * Why nothing was captured: the request class and its field names and types, and the names
+     * (never the values) of any header container found. Shown on the page, never logged.
+     */
+    static String diagnostics() {
+        return diagnostics;
     }
 
     /** Called from the Tigon request hook with the request object. Never throws. */
@@ -70,10 +85,12 @@ public final class SessionCapture {
             URI uri = findUri(request);
             if (uri == null || uri.getHost() == null || !uri.getHost().endsWith("instagram.com")) return;
 
-            Map<String, String> headers = findHeaders(request, 0);
+            seen++;
+            Map<String, String> headers = findHeaders(request, 0, true, new Budget());
             String userId = headers == null ? null : parseUserId(headers);
             if (headers == null || userId == null) {
                 misses++;
+                diagnostics = describe(request, headers != null);
                 return;
             }
             latest = new Session(headers, userId);
@@ -129,34 +146,42 @@ public final class SessionCapture {
     // Reflective discovery
     // -------------------------------------------------------------------------
 
+    private static final class Budget {
+        int nodes = MAX_NODES;
+        final Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>());
+    }
+
     private static URI findUri(Object request) throws IllegalAccessException {
-        int seen = 0;
+        int seenFields = 0;
         for (Class<?> c = request.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
             for (Field f : c.getDeclaredFields()) {
-                if (++seen > MAX_FIELDS) return null;
+                if (++seenFields > MAX_FIELDS) return null;
                 if (Modifier.isStatic(f.getModifiers()) || f.getType() != URI.class) continue;
                 f.setAccessible(true);
-                return (URI) f.get(request);
+                URI uri = (URI) f.get(request);
+                if (uri != null) return uri;
             }
         }
         return null;
     }
 
-    private static Map<String, String> findHeaders(Object owner, int depth) throws IllegalAccessException {
-        int seen = 0;
+    private static Map<String, String> findHeaders(Object owner, int depth, boolean requireAuth, Budget budget)
+            throws IllegalAccessException {
+        if (budget.nodes-- <= 0 || !budget.visited.add(owner)) return null;
+        int seenFields = 0;
         for (Class<?> c = owner.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
             for (Field f : c.getDeclaredFields()) {
-                if (++seen > MAX_FIELDS) return null;
+                if (++seenFields > MAX_FIELDS) return null;
                 if (Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive()) continue;
                 f.setAccessible(true);
                 Object value = f.get(owner);
                 if (value == null) continue;
 
-                Map<String, String> found = asHeaders(value);
+                Map<String, String> found = asHeaders(value, requireAuth);
                 if (found != null) return found;
 
-                if (depth == 0 && !isFramework(value.getClass())) {
-                    found = findHeaders(value, 1);
+                if (depth < MAX_DEPTH && !isFramework(value.getClass())) {
+                    found = findHeaders(value, depth + 1, requireAuth, budget);
                     if (found != null) return found;
                 }
             }
@@ -170,8 +195,11 @@ public final class SessionCapture {
                 || n.startsWith("kotlin.") || n.startsWith("javax.");
     }
 
-    /** A header map out of a Map or a collection of name/value objects, if it has an authorization entry. */
-    private static Map<String, String> asHeaders(Object value) throws IllegalAccessException {
+    /**
+     * A header map out of a Map, a flat name/value String array or a collection of name/value
+     * objects. With {@code requireAuth} only one that has an authorization entry counts.
+     */
+    private static Map<String, String> asHeaders(Object value, boolean requireAuth) throws IllegalAccessException {
         Map<String, String> out = new LinkedHashMap<>();
         if (value instanceof Map) {
             int n = 0;
@@ -181,9 +209,16 @@ public final class SessionCapture {
                 String v = text(e.getValue());
                 if (v != null) out.put(e.getKey().toString(), v);
             }
+        } else if (value instanceof String[]) {
+            String[] flat = (String[]) value;
+            if (flat.length < 2 || flat.length % 2 != 0 || flat.length > MAX_ENTRIES) return null;
+            for (int i = 0; i < flat.length; i += 2) {
+                if (flat[i] != null && flat[i + 1] != null) out.put(flat[i], flat[i + 1]);
+            }
         } else if (value instanceof Collection) {
             Collection<?> items = (Collection<?>) value;
             if (items.isEmpty() || items.size() > MAX_ENTRIES) return null;
+            java.util.List<String[]> pairs = new java.util.ArrayList<>();
             int nameField = -1;
             for (Object item : items) {
                 if (item == null || isFramework(item.getClass())) return null;
@@ -193,13 +228,56 @@ public final class SessionCapture {
                     if (pair[0].equalsIgnoreCase("authorization")) nameField = 0;
                     else if (pair[1].equalsIgnoreCase("authorization")) nameField = 1;
                 }
-                if (nameField >= 0) out.put(pair[nameField], pair[1 - nameField]);
+                pairs.add(pair);
             }
-            if (nameField < 0) return null;
+            if (nameField < 0) {
+                if (requireAuth) return null;
+                nameField = 0;
+            }
+            for (String[] pair : pairs) out.put(pair[nameField], pair[1 - nameField]);
         } else {
             return null;
         }
-        return get(out, "authorization") == null ? null : out;
+        if (out.isEmpty()) return null;
+        return requireAuth && get(out, "authorization") == null ? null : out;
+    }
+
+    /** A one-paragraph description of the request's layout for the page. Names only, no values. */
+    private static String describe(Object request, boolean headersWithoutUser) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Instagram requests seen by the hook: ").append(seen).append(". Request class: ")
+                .append(request.getClass().getName()).append(". Fields: ");
+        try {
+            int n = 0;
+            for (Class<?> c = request.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Field f : c.getDeclaredFields()) {
+                    if (Modifier.isStatic(f.getModifiers())) continue;
+                    if (++n > 24) break;
+                    f.setAccessible(true);
+                    sb.append(f.getName()).append(':').append(f.getType().getSimpleName());
+                    Object v = f.get(request);
+                    if (v instanceof Map) sb.append('[').append(((Map<?, ?>) v).size()).append(']');
+                    else if (v instanceof Collection) sb.append('[').append(((Collection<?>) v).size()).append(']');
+                    sb.append(' ');
+                }
+            }
+            Map<String, String> any = findHeaders(request, 0, false, new Budget());
+            if (any == null) {
+                sb.append("No header container found.");
+            } else {
+                sb.append("Header names: ");
+                int k = 0;
+                for (String name : any.keySet()) {
+                    if (++k > 30) break;
+                    sb.append(name).append(' ');
+                }
+                if (headersWithoutUser) sb.append("(authorization found, but no account id in it.)");
+                else if (get(any, "authorization") == null) sb.append("(no authorization entry.)");
+            }
+        } catch (Throwable t) {
+            sb.append("Could not read the request: ").append(t.getClass().getSimpleName());
+        }
+        return sb.toString();
     }
 
     /** The two String fields of a name/value holder, in declaration order, or null. */
