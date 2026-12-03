@@ -834,6 +834,7 @@ public final class Settings {
         for (String[] row : ViewHiding.rows()) {
             addRow(context, hideViews, row[1], row[0], Config.getBlocked(row[0], false));
         }
+        addRow(context, hideViews, "Instagram Plus prompts", "hide_plus_upsell", PlusUpsell.isEnabled());
         sealGroup(context, hideViews);
     }
 
@@ -1574,6 +1575,9 @@ public final class Settings {
         }
         if (key.equals("highest_refresh_rate")) {
             return "Ask Android to run Instagram at your screen's fastest refresh rate. Some phones keep their own limit for apps. Applies after the restart.";
+        }
+        if (key.equals("hide_plus_upsell")) {
+            return "Hide offers to try Instagram Plus in chats, stories and menus. Needs the Hide Instagram Plus prompts patch ticked when patching. Applies after the restart.";
         }
         for (String[] row : ViewHiding.rows()) {
             if (key.equals(row[0])) return row[2] + " Applies when the screen is opened again.";

@@ -6,6 +6,14 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Added
 
+- **Remove the advertising ID** (on by default, no switch). `RemoveAdIdPatch` takes the AD_ID, ad
+  services ID and attribution permissions out of the manifest, so Instagram reads zeros. Ported from
+  HushGram. Not compiled or run yet.
+- **Hide Instagram Plus prompts** (Settings → Display, off; patch not selected by default). Two hooks
+  return no offer while the toggle is on. Ported from HushGram, matched on `eligibility_decision`,
+  `server_unavailable` and `MetaSubsEntrypointExperienceBatchQuery`. If a string is not found,
+  patching stops with a message. Not compiled or run yet.
+
 - **Highest refresh rate** (Settings → Display, off by default). Asks Android for the screen's fastest
   mode at the current resolution as each activity resumes. Ported from HushGram, without its
   video frame-rate matching. Not compiled or run yet.
