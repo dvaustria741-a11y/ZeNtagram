@@ -120,6 +120,8 @@ public final class Settings {
         if (tabBar == null) return;
         Activities.track(tabBar.getContext());
         Grayscale.install(tabBar.getContext());
+        RefreshRate.install(tabBar.getContext());
+        ViewHiding.install();
         Hiders.installCommentButtonHider();
         TimerPill.install(tabBar.getContext());
         tabBar.getViewTreeObserver().addOnGlobalLayoutListener(new HomeTabWatcher(tabBar));
@@ -823,9 +825,16 @@ public final class Settings {
         LinearLayout display = addGroup(context, column);
         addRow(context, display, "Force dark (disable HDR)", "force_sdr", Config.isForceSdr());
         addRow(context, display, "Grayscale", "grayscale", Config.isGrayscale());
+        addRow(context, display, "Highest refresh rate", "highest_refresh_rate", RefreshRate.isEnabled());
         addRow(context, display, "Instagram popups", "hide_toasts", Config.arePopupsHidden());
         addRow(context, display, "Build expired screen", "remove_build_expired", BuildExpiry.suppress());
         sealGroup(context, display);
+
+        LinearLayout hideViews = addSection(context, column, "Hide parts of screens");
+        for (String[] row : ViewHiding.rows()) {
+            addRow(context, hideViews, row[1], row[0], Config.getBlocked(row[0], false));
+        }
+        sealGroup(context, hideViews);
     }
 
     private static void buildPrivacy(Context context, LinearLayout column) {
@@ -1562,6 +1571,12 @@ public final class Settings {
         if (key.equals("limit_following_feed")) return "Show only accounts you follow (needs the feed unblocked).";
         if (key.equals("remove_build_expired")) {
             return "Skip the screen that says this version of Instagram is too old. Applies after the restart.";
+        }
+        if (key.equals("highest_refresh_rate")) {
+            return "Ask Android to run Instagram at your screen's fastest refresh rate. Some phones keep their own limit for apps. Applies after the restart.";
+        }
+        for (String[] row : ViewHiding.rows()) {
+            if (key.equals(row[0])) return row[2] + " Applies when the screen is opened again.";
         }
         if (key.equals("hide_toasts")) return "Hide every Instagram popup, including \u201ccouldn\u2019t refresh feed\u201d.";
         if (key.equals("force_sdr")) return "Keep blacks deep by stopping Instagram forcing HDR on the UI.";

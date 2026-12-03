@@ -6,6 +6,14 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Added
 
+- **Highest refresh rate** (Settings → Display, off by default). Asks Android for the screen's fastest
+  mode at the current resolution as each activity resumes. Ported from HushGram, without its
+  video frame-rate matching. Not compiled or run yet.
+- **Hide parts of screens** (Settings → Display, all off by default): Followers and Following buttons,
+  their numbers, the GIF button and emoji row in comments, and captions on posts and Reels.
+  `ViewHiding` walks each window and sets matching views GONE by resource name. The names come from
+  HushGram for 457.0.0.55.73 and are not confirmed on a device here. Not compiled or run yet.
+
 - **Remove build expired popup** (Settings → Display, on by default). `BuildExpiredPopupPatch` makes the
   method that shows the "this version is too old" lockout return early while the toggle is on.
   Ported from HushGram; the anchor is the `lockout_active` string. Not compiled or run yet.
