@@ -68,14 +68,14 @@ public final class Config {
     private static final java.util.Map<String, String> SURFACE_DEFAULTS = new java.util.HashMap<>();
     static {
         String[][] defaults = {
-                {"block_feed", "true"},
-                {"block_explore", "true"},
-                {"block_reels", "true"},
-                {"block_friends_lane", "true"},
+                {"block_feed", "false"},
+                {"block_explore", "false"},
+                {"block_reels", "false"},
+                {"block_friends_lane", "false"},
                 {"block_stories", "false"},
-                {"block_instants", "true"},
-                {"block_notes", "true"},
-                {"block_suggested", "true"},
+                {"block_instants", "false"},
+                {"block_notes", "false"},
+                {"block_suggested", "false"},
                 {"block_ads", "true"},
                 {"block_comments", "false"},
                 {"block_notifications", "false"},
