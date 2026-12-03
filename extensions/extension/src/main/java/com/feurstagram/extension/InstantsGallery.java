@@ -54,11 +54,12 @@ public final class InstantsGallery {
     private static final int TOP_OFFSET_DP = 8;
     private static final int FALLBACK_STATUS_DP = 24;
 
-    // Viewfinder frame measured by eye (about 10 px accurate) from a 1080x2400 screenshot of
-    // the Android Instants camera: left edge at 45 px, top at 437 px, 990 px wide and square.
+    // Viewfinder frame measured by eye (about 10 px accurate) from 1080x2400 screenshots of the
+    // Android Instants camera with the "New instant" header shown: left edge at 45 px, 990 px
+    // wide and square. The top (514 px) is derived from the bottom edge seen at about 1505 px.
     // Stored as fractions of the screen. Not calibrated on other screen sizes.
     private static final float FRAME_LEFT = 45f / 1080f;
-    private static final float FRAME_TOP = 437f / 2400f;
+    private static final float FRAME_TOP = 514f / 2400f;
     static final float FRAME_WIDTH = 990f / 1080f;
     static final float FRAME_ASPECT = 1f;
     // Grown on every side so no edge of the live preview shows past the photo.

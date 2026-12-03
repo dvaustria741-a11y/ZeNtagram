@@ -5,16 +5,15 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.view.GestureDetector;
 import android.view.MotionEvent;
-import android.view.ScaleGestureDetector;
 import android.view.View;
 
 /**
  * The picked photo shown in place of the Instants viewfinder. It is sized to the
  * viewfinder's bounding rect and clips the photo to the viewfinder's rounded-square
  * shape, so the photo fills the frame like the live preview. It starts at the crop
- * chosen on the Position & Crop screen. Drag to move, pinch to zoom, the round X discards.
+ * chosen on the Position & Crop screen and is fixed after that: no drag, no pinch. Only the
+ * round X responds to touch and discards the photo.
  */
 final class InstantsCropView extends View {
 
@@ -22,8 +21,6 @@ final class InstantsCropView extends View {
         void onCrop(float left, float top, float right, float bottom);
         void onDiscard();
     }
-
-    private static final float MAX_ZOOM = 6f;
 
     // Viewfinder corner radius as a fraction of its width, estimated by eye from a 1080x2400
     // screenshot of the live preview: the same on all four corners. Not calibrated further.
@@ -39,8 +36,6 @@ final class InstantsCropView extends View {
     private final Paint chipPaint   = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint crossPaint  = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path  clip        = new Path();
-    private final ScaleGestureDetector scaleDetector;
-    private final GestureDetector      dragDetector;
 
     private float scale = 1f;
     private float cover = 1f;
@@ -67,34 +62,7 @@ final class InstantsCropView extends View {
         crossPaint.setStrokeWidth(2 * density);
         crossPaint.setStrokeCap(Paint.Cap.ROUND);
 
-        setContentDescription("Photo to send. Drag to move, pinch to zoom.");
-
-        scaleDetector = new ScaleGestureDetector(context,
-                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            @Override public boolean onScale(ScaleGestureDetector d) {
-                float next  = Math.min(Math.max(scale * d.getScaleFactor(), cover), cover * MAX_ZOOM);
-                float ratio = next / scale;
-                tx    = d.getFocusX() - (d.getFocusX() - tx) * ratio;
-                ty    = d.getFocusY() - (d.getFocusY() - ty) * ratio;
-                scale = next;
-                clamp();
-                invalidate();
-                return true;
-            }
-        });
-
-        dragDetector = new GestureDetector(context,
-                new GestureDetector.SimpleOnGestureListener() {
-            @Override public boolean onDown(MotionEvent e) { return true; }
-            @Override public boolean onScroll(MotionEvent e1, MotionEvent e2,
-                                              float dx, float dy) {
-                tx -= dx;
-                ty -= dy;
-                clamp();
-                invalidate();
-                return true;
-            }
-        });
+        setContentDescription("Photo to send");
     }
 
     Bitmap source() { return source; }
@@ -126,9 +94,11 @@ final class InstantsCropView extends View {
         ty = (h - source.getHeight() * scale) / 2f;
         applyRegion(w, h);
         squircle(clip, w, h);
-        float margin = chipRadius / 2f;
-        chipCx = w - chipRadius - margin;
-        chipCy = chipRadius + margin;
+        float corner = Math.min(CORNER_RADIUS * w, Math.min(w, h) / 2f);
+        float inset = corner - (corner - chipRadius) / (float) Math.sqrt(2.0) + chipRadius / 4f;
+        inset = Math.max(inset, chipRadius * 1.5f);
+        chipCx = w - inset;
+        chipCy = inset;
         report();
     }
 
@@ -152,16 +122,11 @@ final class InstantsCropView extends View {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             chipDown = Math.hypot(event.getX() - chipCx, event.getY() - chipCy) <= chipRadius * 1.4f;
+            return chipDown;
         }
-        if (chipDown) {
-            if (action == MotionEvent.ACTION_UP)                                   listener.onDiscard();
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) chipDown = false;
-            return true;
-        }
-        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-        scaleDetector.onTouchEvent(event);
-        if (!scaleDetector.isInProgress()) dragDetector.onTouchEvent(event);
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) report();
+        if (!chipDown) return false;
+        if (action == MotionEvent.ACTION_UP) listener.onDiscard();
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) chipDown = false;
         return true;
     }
 
@@ -174,14 +139,14 @@ final class InstantsCropView extends View {
         if (!(regionW >= 1f) || !(regionH >= 1f)) return;
         float wanted = Math.max(w / regionW, h / regionH);
         if (Float.isNaN(wanted) || Float.isInfinite(wanted)) return;
-        scale = Math.min(Math.max(wanted, cover), cover * MAX_ZOOM);
+        scale = Math.max(wanted, cover);
         tx = -region[0] * bw * scale;
         ty = -region[1] * bh * scale;
         clamp();
     }
 
     private void clamp() {
-        scale = Math.min(Math.max(scale, cover), cover * MAX_ZOOM);
+        scale = Math.max(scale, cover);
         tx = Math.min(0f, Math.max(getWidth()  - source.getWidth()  * scale, tx));
         ty = Math.min(0f, Math.max(getHeight() - source.getHeight() * scale, ty));
     }
