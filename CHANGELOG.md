@@ -6,6 +6,10 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Added
 
+- **Tweaks group on the main settings screen.** Highest refresh rate and Skip build expired screen are
+  now toggles there, and a Hide parts of screens row opens a page with the profile, comment, caption
+  and Plus prompt toggles. They were one level down in Display and popups before.
+
 - **Remove the advertising ID** (on by default, no switch). `RemoveAdIdPatch` takes the AD_ID, ad
   services ID and attribution permissions out of the manifest, so Instagram reads zeros. Ported from
   HushGram. Not compiled or run yet.

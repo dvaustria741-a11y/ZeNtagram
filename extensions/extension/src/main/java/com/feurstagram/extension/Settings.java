@@ -716,6 +716,14 @@ public final class Settings {
                         Settings::buildLanding));
         sealGroup(context, content);
 
+        LinearLayout tweaks = addSection(context, column, "Tweaks");
+        addRow(context, tweaks, "Highest refresh rate", "highest_refresh_rate", RefreshRate.isEnabled());
+        addRow(context, tweaks, "Skip build expired screen", "remove_build_expired", BuildExpiry.suppress());
+        addSectionRow(context, tweaks, "eye_off", "Hide parts of screens", hideViewsSummary(),
+                () -> pages.open("Hide parts of screens", "Hide pieces of profiles, comments and captions.",
+                        Settings::buildHideViews));
+        sealGroup(context, tweaks);
+
         LinearLayout app = addSection(context, column, "App");
         addSectionRow(context, app, "user_unfollow", "Not following back", FollowLists.summary(),
                 () -> pages.open("Not following back", "People you follow who do not follow you back.",
@@ -825,17 +833,25 @@ public final class Settings {
         LinearLayout display = addGroup(context, column);
         addRow(context, display, "Force dark (disable HDR)", "force_sdr", Config.isForceSdr());
         addRow(context, display, "Grayscale", "grayscale", Config.isGrayscale());
-        addRow(context, display, "Highest refresh rate", "highest_refresh_rate", RefreshRate.isEnabled());
         addRow(context, display, "Instagram popups", "hide_toasts", Config.arePopupsHidden());
-        addRow(context, display, "Build expired screen", "remove_build_expired", BuildExpiry.suppress());
         sealGroup(context, display);
+    }
 
-        LinearLayout hideViews = addSection(context, column, "Hide parts of screens");
+    private static void buildHideViews(Context context, LinearLayout column) {
+        LinearLayout group = addGroup(context, column);
         for (String[] row : ViewHiding.rows()) {
-            addRow(context, hideViews, row[1], row[0], Config.getBlocked(row[0], false));
+            addRow(context, group, row[1], row[0], Config.getBlocked(row[0], false));
         }
-        addRow(context, hideViews, "Instagram Plus prompts", "hide_plus_upsell", PlusUpsell.isEnabled());
-        sealGroup(context, hideViews);
+        addRow(context, group, "Instagram Plus prompts", "hide_plus_upsell", PlusUpsell.isEnabled());
+        sealGroup(context, group);
+    }
+
+    private static String hideViewsSummary() {
+        int on = PlusUpsell.isEnabled() ? 1 : 0;
+        for (ViewHiding.Rule rule : ViewHiding.RULES) {
+            if (Config.getBlocked(rule.key, false)) on++;
+        }
+        return on + " of " + (ViewHiding.RULES.length + 1) + " hidden";
     }
 
     private static void buildPrivacy(Context context, LinearLayout column) {
