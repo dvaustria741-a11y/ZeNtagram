@@ -824,6 +824,7 @@ public final class Settings {
         addRow(context, display, "Force dark (disable HDR)", "force_sdr", Config.isForceSdr());
         addRow(context, display, "Grayscale", "grayscale", Config.isGrayscale());
         addRow(context, display, "Instagram popups", "hide_toasts", Config.arePopupsHidden());
+        addRow(context, display, "Build expired screen", "remove_build_expired", BuildExpiry.suppress());
         sealGroup(context, display);
     }
 
@@ -1559,6 +1560,9 @@ public final class Settings {
             return "Stop the usage analytics Instagram uploads in the background. Sign-in, security checks and messages are not affected. Stays reversible under the permanent lock.";
         }
         if (key.equals("limit_following_feed")) return "Show only accounts you follow (needs the feed unblocked).";
+        if (key.equals("remove_build_expired")) {
+            return "Skip the screen that says this version of Instagram is too old. Applies after the restart.";
+        }
         if (key.equals("hide_toasts")) return "Hide every Instagram popup, including \u201ccouldn\u2019t refresh feed\u201d.";
         if (key.equals("force_sdr")) return "Keep blacks deep by stopping Instagram forcing HDR on the UI.";
         if (key.equals("grayscale")) {

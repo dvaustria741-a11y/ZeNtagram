@@ -6,6 +6,10 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Added
 
+- **Remove build expired popup** (Settings → Display, on by default). `BuildExpiredPopupPatch` makes the
+  method that shows the "this version is too old" lockout return early while the toggle is on.
+  Ported from HushGram; the anchor is the `lockout_active` string. Not compiled or run yet.
+
 - **Allow screenshots everywhere** (Settings → Privacy, off by default). `ScreenshotBypassPatch`
   reroutes every `Window.setFlags`, `Window.addFlags` and `SurfaceView.setSecure` call in
   Instagram to `ScreenCapture`, which drops `FLAG_SECURE` while the setting is on.
