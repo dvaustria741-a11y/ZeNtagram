@@ -720,16 +720,15 @@ public final class Settings {
         sealGroup(context, content);
 
         LinearLayout tweaks = addSection(context, column, "Tweaks");
-        addRow(context, tweaks, "Highest refresh rate", "highest_refresh_rate", RefreshRate.isEnabled());
-        addRow(context, tweaks, "Glass navigation bar", "glass_nav_bar", GlassNavBar.isEnabled());
-        addRow(context, tweaks, "Blur behind the glass bar", "glass_nav_blur", Config.getBlocked("glass_nav_blur", true));
-        addRow(context, tweaks, "Highlight the active tab", "glass_nav_highlight", Config.getBlocked("glass_nav_highlight", true));
-        addRow(context, tweaks, "Glass in chats", "glass_chat", GlassChat.isEnabled());
-        addRow(context, tweaks, "Thicker story progress bar", "thick_story_bar", StoryBar.isEnabled());
-        addRow(context, tweaks, "Skip build expired screen", "remove_build_expired", BuildExpiry.suppress());
+        addSectionRow(context, tweaks, "layout", "Glass", glassSummary(),
+                () -> pages.open("Glass", "See-through bars with a blur and a tab highlight.",
+                        Settings::buildGlass));
         addSectionRow(context, tweaks, "eye_off", "Hide parts of screens", hideViewsSummary(),
                 () -> pages.open("Hide parts of screens", "Hide pieces of profiles, comments and captions.",
                         Settings::buildHideViews));
+        addSectionRow(context, tweaks, "home", "More tweaks", moreTweaksSummary(),
+                () -> pages.open("More tweaks", "Refresh rate, story bar and the build expired screen.",
+                        Settings::buildMoreTweaks));
         sealGroup(context, tweaks);
 
         LinearLayout app = addSection(context, column, "App");
@@ -843,6 +842,34 @@ public final class Settings {
         addRow(context, display, "Grayscale", "grayscale", Config.isGrayscale());
         addRow(context, display, "Instagram popups", "hide_toasts", Config.arePopupsHidden());
         sealGroup(context, display);
+    }
+
+    private static void buildGlass(Context context, LinearLayout column) {
+        LinearLayout group = addGroup(context, column);
+        addRow(context, group, "Glass navigation bar", "glass_nav_bar", GlassNavBar.isEnabled());
+        addRow(context, group, "Blur behind the glass bar", "glass_nav_blur", Config.getBlocked("glass_nav_blur", true));
+        addRow(context, group, "Highlight the active tab", "glass_nav_highlight", Config.getBlocked("glass_nav_highlight", true));
+        addRow(context, group, "Glass in chats", "glass_chat", GlassChat.isEnabled());
+        sealGroup(context, group);
+    }
+
+    private static String glassSummary() {
+        int on = (GlassNavBar.isEnabled() ? 1 : 0) + (GlassChat.isEnabled() ? 1 : 0);
+        return on == 0 ? "Off" : on + " of 2 on";
+    }
+
+    private static void buildMoreTweaks(Context context, LinearLayout column) {
+        LinearLayout group = addGroup(context, column);
+        addRow(context, group, "Highest refresh rate", "highest_refresh_rate", RefreshRate.isEnabled());
+        addRow(context, group, "Thicker story progress bar", "thick_story_bar", StoryBar.isEnabled());
+        addRow(context, group, "Skip build expired screen", "remove_build_expired", BuildExpiry.suppress());
+        sealGroup(context, group);
+    }
+
+    private static String moreTweaksSummary() {
+        int on = (RefreshRate.isEnabled() ? 1 : 0) + (StoryBar.isEnabled() ? 1 : 0)
+                + (BuildExpiry.suppress() ? 1 : 0);
+        return on + " of 3 on";
     }
 
     private static void buildHideViews(Context context, LinearLayout column) {

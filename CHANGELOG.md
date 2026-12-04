@@ -6,6 +6,14 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Added
 
+- **Tweaks are button rows now.** The main screen's Tweaks group has three rows that open pages: Glass
+  (nav bar, blur, tab highlight, chats), Hide parts of screens, and More tweaks (refresh rate, story bar,
+  build expired screen).
+- **Glass nav bar fixes.** The pill is taller (3 dp insets) so Instagram's own tab marker no longer
+  sticks out of it; the thin shadow line above the bar is hidden while glass is on; the screens' bottom
+  margin is set to 0 as HushGram does, with no test against the bar's height; our capsule no longer
+  draws on a tab where Instagram already draws its own marker. Not compiled or run yet.
+
 - **Thicker story progress bar** (Tweaks, off by default). Stretches the story viewer's progress bar
   (`reel_viewer_progress_bar`) to twice its height and puts it back when turned off. Ported from
   HushGram, fixed at twice with no 3x choice. Not compiled or run yet.

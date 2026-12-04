@@ -10,6 +10,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.View;
@@ -28,23 +29,26 @@ import java.util.WeakHashMap;
  * <p>Method taken from HushGram's Glass tab bar (https://github.com/SysAdminDoc/HushGram, GPL-3.0),
  * which is far larger and which this is not a port of. What is borrowed: Instagram's tab bar is
  * {@code tab_bar} and its screens are {@code layout_container_main}, both in one frame, with the
- * screens held above the bar by a bottom margin as tall as the bar. The blur needs the screens to
- * run under the bar, so while it is on that margin is set to 0 and put back when it is off. The
+ * screens held above the bar by a bottom margin as tall as the bar, with a thin shadow line
+ * ({@code tab_bar_shadow}) above it that is hidden while the glass is on. The blur needs the screens to
+ * run under the bar, so while it is on that margin is set to 0 and put back when it is off; the tab you are on gets no
+ * capsule of ours when Instagram already draws a marker of its own on it. The
  * pill then blurs the views drawn under it, recorded by {@link GlassBackdrop} and
  * blurred, never read back from the screen. HushGram lists these
  * limits too: a video in a SurfaceView cannot be recorded, so it shows as a clear gap in the blur.
  *
  * <p>Written blind and unrun: not built, not seen on a device. The bar's layout is untouched
- * except for that one margin. If the blur throws three times it stays off until the app restarts
+ * except for that one margin and the shadow line. If the blur throws three times it stays off until the app restarts
  * and the pill is the plain tint.
  */
 final class GlassNavBar {
 
     private static final String CONTENT = "layout_container_main";
+    private static final String SHADOW = "tab_bar_shadow";
 
     private static final int SIDE_DP = 14;
-    private static final int TOP_DP = 6;
-    private static final int BOTTOM_DP = 8;
+    private static final int TOP_DP = 3;
+    private static final int BOTTOM_DP = 3;
     private static final int EDGE_DP = 1;
     private static final int CAPSULE_INSET_DP = 4;
     private static final int BLUR_DP = 18;
@@ -68,8 +72,10 @@ final class GlassNavBar {
     private static final Map<ViewGroup, Boolean> WATCHED = new WeakHashMap<>();
     /** The screens' bottom margin before it was set to 0, per bar. */
     private static final Map<ViewGroup, Integer> CONTENT_MARGIN = new WeakHashMap<>();
+    /** The shadow line's visibility before it was hidden, per bar. */
+    private static final Map<ViewGroup, Integer> SHADOW_VISIBILITY = new WeakHashMap<>();
 
-    private static int contentId = -1; // -1 not looked up yet, 0 not found
+    private static final Map<String, Integer> IDS = new java.util.HashMap<>();
     private static int blurFailures;
 
     private GlassNavBar() {}
@@ -127,6 +133,7 @@ final class GlassNavBar {
         try {
             boolean on = isEnabled();
             syncContent(bar, on && blurEnabled());
+            syncShadow(bar, on);
             Pill ours = PILL.get(bar);
             if (!on) {
                 if (ours != null) {
@@ -150,38 +157,55 @@ final class GlassNavBar {
     }
 
     /**
-     * Lets the screens run under the bar, or puts their margin back. Only a margin exactly as tall
-     * as the bar is touched, so a screen that has none, or another one, is left alone.
+     * Lets the screens run under the bar, or puts their margin back. As in HushGram, the screens'
+     * bottom margin is set to 0 whatever it was, and put back only if it is still 0 when asked.
      */
     private static void syncContent(ViewGroup bar, boolean floating) {
         Integer saved = CONTENT_MARGIN.get(bar);
         if (saved == null && !floating) return;
-        View content = findContent(bar);
+        View content = sibling(bar, CONTENT);
         if (content == null) return;
         ViewGroup.LayoutParams params = content.getLayoutParams();
         if (!(params instanceof ViewGroup.MarginLayoutParams)) return;
         ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) params;
         if (floating) {
-            int height = bar.getHeight();
-            if (height <= 0 || Math.abs(margins.bottomMargin - height) > 1) return;
+            if (margins.bottomMargin == 0) return;
             if (saved == null) CONTENT_MARGIN.put(bar, margins.bottomMargin);
             margins.bottomMargin = 0;
             content.setLayoutParams(margins);
         } else {
-            margins.bottomMargin = saved;
+            if (margins.bottomMargin == 0) margins.bottomMargin = saved;
             CONTENT_MARGIN.remove(bar);
             content.setLayoutParams(margins);
         }
     }
 
-    private static View findContent(ViewGroup bar) {
+    /** Hides the thin shadow line above the bar while the glass is on, and shows it again after. */
+    private static void syncShadow(ViewGroup bar, boolean glass) {
+        Integer saved = SHADOW_VISIBILITY.get(bar);
+        if (saved == null && !glass) return;
+        View shadow = sibling(bar, SHADOW);
+        if (shadow == null) return;
+        if (glass) {
+            if (saved == null) SHADOW_VISIBILITY.put(bar, shadow.getVisibility());
+            if (shadow.getVisibility() != View.GONE) shadow.setVisibility(View.GONE);
+        } else {
+            shadow.setVisibility(saved);
+            SHADOW_VISIBILITY.remove(bar);
+        }
+    }
+
+    /** The view named [name] among the bar's neighbours in its frame, or null. */
+    private static View sibling(ViewGroup bar, String name) {
         if (!(bar.getParent() instanceof ViewGroup)) return null;
-        if (contentId == -1) contentId = Hiders.resolveId(bar.getContext(), CONTENT);
-        if (contentId == 0) return null;
+        Integer cached = IDS.get(name);
+        int id = cached != null ? cached : Hiders.resolveId(bar.getContext(), name);
+        if (cached == null) IDS.put(name, id);
+        if (id == 0) return null;
         ViewGroup parent = (ViewGroup) bar.getParent();
         for (int i = 0; i < parent.getChildCount(); i++) {
             View child = parent.getChildAt(i);
-            if (child.getId() == contentId) return child;
+            if (child.getId() == id) return child;
         }
         return null;
     }
@@ -260,6 +284,18 @@ final class GlassNavBar {
             }
         }
 
+        /** True when [view] or a view inside it, three levels down at most, has a background that is not a ripple. */
+        private boolean hasOwnMarker(View view, int depth) {
+            Drawable background = view.getBackground();
+            if (background != null && !(background instanceof RippleDrawable)) return true;
+            if (depth >= 3 || !(view instanceof ViewGroup)) return false;
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (hasOwnMarker(group.getChildAt(i), depth + 1)) return true;
+            }
+            return false;
+        }
+
         /** The lighter capsule behind the tab Instagram marks selected, sliding when it changes. */
         private void drawCapsule(Canvas canvas, ViewGroup view) {
             View selected = null;
@@ -271,6 +307,9 @@ final class GlassNavBar {
                 }
             }
             if (selected == null) return;
+            // Instagram draws a marker of its own on the tab you are on, in some builds as a
+            // background. Two markers on one tab look wrong, so ours steps aside for it.
+            if (hasOwnMarker(selected, 0)) return;
             float inset = CAPSULE_INSET_DP * density;
             float top = box.top + inset;
             float bottom = box.bottom - inset;
