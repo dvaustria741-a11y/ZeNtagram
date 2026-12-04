@@ -6,6 +6,12 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Added
 
+- **Open links in external browser** (Privacy → Links, off by default). When Instagram starts its in-app
+  browser (`BrowserLiteInMainProcessIGActivity`) on a web link, the link goes to your browser instead,
+  without the `l.instagram.com` tracker or `fbclid`. Ads and Meta's own sites stay in the app. Done in
+  the `Context.startActivity` stand-ins of Sanitize sharing links, so it needs that patch and only sees
+  links started that way; HushGram hooks the browser activity itself instead. Not compiled or run yet.
+
 - **Sanitize sharing links** (Privacy → Links, on by default). `SanitizeSharingLinksPatch` rewrites every
   `ClipboardManager.setPrimaryClip` and `setText`, `Intent.createChooser` and `Context.startActivity`
   call in the app to a `LinkCleaner` stand-in. It removes `igsh`, `igshid`, `igsi`, `stkn`, `fbclid`, the
