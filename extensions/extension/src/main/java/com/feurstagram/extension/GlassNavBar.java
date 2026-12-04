@@ -9,9 +9,6 @@ import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.RenderEffect;
-import android.graphics.RenderNode;
-import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.SystemClock;
@@ -33,8 +30,8 @@ import java.util.WeakHashMap;
  * {@code tab_bar} and its screens are {@code layout_container_main}, both in one frame, with the
  * screens held above the bar by a bottom margin as tall as the bar. The blur needs the screens to
  * run under the bar, so while it is on that margin is set to 0 and put back when it is off. The
- * pill then blurs the views drawn under it, recorded into a {@link RenderNode} of their own and
- * blurred with a {@link RenderEffect}, never read back from the screen. HushGram lists these
+ * pill then blurs the views drawn under it, recorded by {@link GlassBackdrop} and
+ * blurred, never read back from the screen. HushGram lists these
  * limits too: a video in a SurfaceView cannot be recorded, so it shows as a clear gap in the blur.
  *
  * <p>Written blind and unrun: not built, not seen on a device. The bar's layout is untouched
@@ -51,8 +48,7 @@ final class GlassNavBar {
     private static final int EDGE_DP = 1;
     private static final int CAPSULE_INSET_DP = 4;
     private static final int BLUR_DP = 18;
-    private static final float DOWNSAMPLE = 4f;
-    private static final long SLIDE_MS = 220L;
+        private static final long SLIDE_MS = 220L;
     private static final int MAX_BLUR_FAILURES = 3;
 
     // Colors as ARGB. The blurred pill is lighter than the plain one, which has no blur to help.
@@ -201,7 +197,7 @@ final class GlassNavBar {
         private final RectF box = new RectF();
         private final RectF shape = new RectF();
         private final Path clip = new Path();
-        private Backdrop backdrop;
+        private GlassBackdrop backdrop;
 
         // Where the capsule is, where it is going, and when it started.
         private boolean haveCapsule;
@@ -243,9 +239,10 @@ final class GlassNavBar {
 
         private boolean drawBlur(Canvas canvas, ViewGroup view, float radius) {
             try {
-                if (backdrop == null) backdrop = new Backdrop();
+                if (backdrop == null) backdrop = new GlassBackdrop();
                 float pad = BLUR_DP * density;
-                if (!backdrop.record(view, box, pad, BLUR_DP * density)) return false;
+                if (!(view.getParent() instanceof ViewGroup)) return false;
+                if (!backdrop.record(view, (ViewGroup) view.getParent(), box, pad, BLUR_DP * density)) return false;
                 clip.reset();
                 clip.addRoundRect(box, radius, radius, Path.Direction.CW);
                 int saved = canvas.save();
@@ -316,67 +313,5 @@ final class GlassNavBar {
         }
 
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
-    }
-
-    /**
-     * What is under the pill, as a render node: the views drawn before the bar in its frame,
-     * recorded at a quarter of their size and blurred by the effect on the node. Android 12 and
-     * newer only; nothing else touches this class before that check passes.
-     */
-    private static final class Backdrop {
-        private final RenderNode node = new RenderNode("feurstagram-glass");
-        private int width = -1;
-        private int height = -1;
-        private float effectRadius = -1f;
-
-        /**
-         * Records the screens under the pill. [box] is the pill in the bar's coordinates, [pad] is
-         * how far past it the recording reaches so the blur has something to blur at the edge.
-         * False when the bar is not in a frame with screens drawn before it.
-         */
-        boolean record(ViewGroup bar, RectF box, float pad, float blurPx) {
-            if (!(bar.getParent() instanceof ViewGroup)) return false;
-            ViewGroup parent = (ViewGroup) bar.getParent();
-            int index = parent.indexOfChild(bar);
-            if (index <= 0) return false;
-            float scale = 1f / DOWNSAMPLE;
-            int w = Math.max(1, (int) Math.ceil((box.width() + 2 * pad) * scale));
-            int h = Math.max(1, (int) Math.ceil((box.height() + 2 * pad) * scale));
-            float radius = Math.max(1f, blurPx * scale);
-            if (w != width || h != height || radius != effectRadius) {
-                node.setPosition(0, 0, w, h);
-                node.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
-                width = w;
-                height = h;
-                effectRadius = radius;
-            }
-            float originX = bar.getX() + box.left - pad;
-            float originY = bar.getY() + box.top - pad;
-            Canvas recording = node.beginRecording(w, h);
-            try {
-                recording.scale(scale, scale);
-                recording.translate(-originX, -originY);
-                for (int i = 0; i < index; i++) {
-                    View child = parent.getChildAt(i);
-                    if (child == null || child.getVisibility() != View.VISIBLE || child.getAlpha() <= 0f) continue;
-                    int saved = recording.save();
-                    recording.translate(child.getX(), child.getY());
-                    child.draw(recording);
-                    recording.restoreToCount(saved);
-                }
-            } finally {
-                node.endRecording();
-            }
-            return true;
-        }
-
-        /** Draws the recorded node with its top left at (left, top) in the canvas. */
-        void draw(Canvas canvas, float left, float top) {
-            int saved = canvas.save();
-            canvas.translate(left, top);
-            canvas.scale(DOWNSAMPLE, DOWNSAMPLE);
-            canvas.drawRenderNode(node);
-            canvas.restoreToCount(saved);
-        }
     }
 }

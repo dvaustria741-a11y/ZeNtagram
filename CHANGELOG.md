@@ -6,6 +6,14 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Added
 
+- **Glass in chats** (Tweaks, off by default). In a conversation, round glass discs sit behind the header
+  buttons and the message bar becomes a glass pill that blurs the messages under it (Android 12 and
+  newer). Views are found by name (`thread_view_root`, `header_left_button`, `header_right_buttons`,
+  `direct_thread_content_below_action_bar`, `blurred_text_area_background`), taken from HushGram, not
+  confirmed on a device here. Not in this version: glass on the header itself, the shadow behind the
+  chat name, the story reply box, and message bars that hide their pill picture. The blur code is now
+  shared with the glass nav bar in `GlassBackdrop`. Not compiled or run yet.
+
 - **Glass navigation bar** (Tweaks, off by default), with **Blur behind the glass bar** and **Highlight the
   active tab** (both on once the bar is on). The bottom tab bar becomes a rounded pill with a thin edge;
   the tab Instagram marks selected gets a lighter capsule that slides to the next one; on Android 12 and
