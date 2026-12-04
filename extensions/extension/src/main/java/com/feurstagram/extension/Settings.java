@@ -1499,7 +1499,10 @@ public final class Settings {
 
         // Leaflet from cdnjs — same CDN Instagram already allows in its own WebViews.
         // The HTML is self-contained: no bundled assets, no server.
-        String html = buildMapHtml(initLat, initLng);
+        int statusBarId = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
+        int statusBarPx = statusBarId > 0 ? context.getResources().getDimensionPixelSize(statusBarId) : 0;
+        int topInsetCssPx = Math.round(statusBarPx / context.getResources().getDisplayMetrics().density);
+        String html = buildMapHtml(initLat, initLng, topInsetCssPx);
         webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
 
         dialog.setOnDismissListener(d -> {
@@ -1515,7 +1518,7 @@ public final class Settings {
         dialog.show();
     }
 
-    private static String buildMapHtml(double initLat, double initLng) {
+    private static String buildMapHtml(double initLat, double initLng, int topInsetCssPx) {
         return "<!DOCTYPE html>" +
             "<html>" +
             "<head>" +
@@ -1523,16 +1526,17 @@ public final class Settings {
             "<link rel='stylesheet' href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'/>" +
             "<script src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'></script>" +
             "<style>" +
+            ":root { --top:" + topInsetCssPx + "px; }" +
             "* { margin:0; padding:0; box-sizing:border-box; }" +
             "html,body { width:100%; height:100%; background:#0E0E0E; font-family:sans-serif; }" +
-            "#map { position:absolute; top:56px; left:0; right:0; bottom:72px; }" +
-            "#search { position:fixed; top:0; left:0; right:0; height:56px; z-index:1000; background:#1B1B1B;" +
-            "  display:flex; align-items:center; padding:0 12px; gap:8px; }" +
+            "#map { position:absolute; top:calc(56px + var(--top)); left:0; right:0; bottom:72px; }" +
+            "#search { position:fixed; top:0; left:0; right:0; height:calc(56px + var(--top)); z-index:1000;" +
+            "  background:#1B1B1B; display:flex; align-items:center; padding:var(--top) 12px 0; gap:8px; }" +
             "#q { flex:1; min-width:0; height:40px; border:none; border-radius:20px; padding:0 16px;" +
             "  background:#2A2A2A; color:#FFFFFF; font-size:15px; outline:none; }" +
             "#go { height:40px; border:none; border-radius:20px; padding:0 18px; background:#FFFFFF;" +
             "  color:#101010; font-size:14px; font-weight:500; }" +
-            "#results { position:fixed; top:60px; left:12px; right:12px; z-index:1000; background:#1B1B1B;" +
+            "#results { position:fixed; top:calc(60px + var(--top)); left:12px; right:12px; z-index:1000; background:#1B1B1B;" +
             "  border-radius:16px; max-height:45%; overflow-y:auto; display:none; }" +
             "#results div { padding:12px 16px; color:#E0E0E0; font-size:14px; border-bottom:1px solid #2A2A2A; }" +
             "#bar { position:fixed; bottom:0; left:0; right:0; height:72px;" +
