@@ -6,6 +6,10 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Added
 
+- **Glass navigation bar** (Tweaks, off by default). Draws the bottom tab bar as a rounded, see-through
+  pill inside the bar's own bounds, and puts the earlier background back when turned off. A tint, not a
+  blur, and no tab highlight. Inspired by HushGram's Glass tab bar, not a port. Not compiled or run yet.
+
 - **Tweaks group on the main settings screen.** Highest refresh rate and Skip build expired screen are
   now toggles there, and a Hide parts of screens row opens a page with the profile, comment, caption
   and Plus prompt toggles. They were one level down in Display and popups before.

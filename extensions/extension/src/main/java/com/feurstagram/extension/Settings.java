@@ -122,6 +122,7 @@ public final class Settings {
         Grayscale.install(tabBar.getContext());
         RefreshRate.install(tabBar.getContext());
         ViewHiding.install();
+        GlassNavBar.install(tabBar);
         Hiders.installCommentButtonHider();
         TimerPill.install(tabBar.getContext());
         tabBar.getViewTreeObserver().addOnGlobalLayoutListener(new HomeTabWatcher(tabBar));
@@ -718,6 +719,7 @@ public final class Settings {
 
         LinearLayout tweaks = addSection(context, column, "Tweaks");
         addRow(context, tweaks, "Highest refresh rate", "highest_refresh_rate", RefreshRate.isEnabled());
+        addRow(context, tweaks, "Glass navigation bar", "glass_nav_bar", GlassNavBar.isEnabled());
         addRow(context, tweaks, "Skip build expired screen", "remove_build_expired", BuildExpiry.suppress());
         addSectionRow(context, tweaks, "eye_off", "Hide parts of screens", hideViewsSummary(),
                 () -> pages.open("Hide parts of screens", "Hide pieces of profiles, comments and captions.",
@@ -1586,6 +1588,9 @@ public final class Settings {
             return "Stop the usage analytics Instagram uploads in the background. Sign-in, security checks and messages are not affected. Stays reversible under the permanent lock.";
         }
         if (key.equals("limit_following_feed")) return "Show only accounts you follow (needs the feed unblocked).";
+        if (key.equals("glass_nav_bar")) {
+            return "Draw the bottom bar as a floating, rounded, see-through pill. A tint, not a blur. Applies after the restart.";
+        }
         if (key.equals("remove_build_expired")) {
             return "Skip the screen that says this version of Instagram is too old. Applies after the restart.";
         }
