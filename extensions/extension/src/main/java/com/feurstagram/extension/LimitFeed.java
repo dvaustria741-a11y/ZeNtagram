@@ -20,6 +20,16 @@ public final class LimitFeed {
 
     public static Map<String, String> setFollowingHeader(Map<String, String> headers) {
         if (headers == null) return null;
+        Map<String, String> result = rewrite(headers);
+        try {
+            HiddenAccounts.noteSource(result.get(PAGINATION_KEY));
+        } catch (Throwable ignored) {
+            // the request goes out whatever Hidden accounts makes of it
+        }
+        return result;
+    }
+
+    private static Map<String, String> rewrite(Map<String, String> headers) {
         if (!Config.isFollowingFeedOnly() || Config.isFeedBlocked()) return headers;
 
         // Only rewrite the default ranked-feed fetch; leave other paginations

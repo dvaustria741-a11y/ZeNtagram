@@ -6,12 +6,14 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Added
 
-- **Hidden accounts** (Feed). Add usernames and their posts leave the home feed on the next refresh.
-  Names are lower case, without the @, one list for every account you sign in to. Ported from HushGram's
-  Hidden accounts without its per-account lists, its Favorites exception and its post menu shortcut. The
-  feed filter reads each post's author through the `user` and `username` getters, found at patch time by
-  the Java hash of the field name; if they can't be found the patch logs a warning and the list hides
-  nothing. Not compiled or run yet.
+- **Hidden accounts** (Feed). Add usernames and their posts leave the home feed on the next refresh. Each
+  signed-in account keeps its own list: the patch hands the session of Home's cache source to the
+  extension, and names added before an account was seen go to the first account seen. **Keep hidden
+  accounts in Favorites** (off by default) keeps their posts while Home is on Favorites; it reads the
+  paging source from the feed request's header map, which on some builds doesn't carry Favorites' source.
+  Ported from HushGram without its post menu shortcut. The feed filter reads each post's author through
+  the `user` and `username` getters, found at patch time by the Java hash of the field name; if they
+  can't be found the patch logs a warning and the list hides nothing. Not compiled or run yet.
 
 - **Open links in external browser** (Privacy → Links, off by default). When Instagram starts its in-app
   browser (`BrowserLiteInMainProcessIGActivity`) on a web link, the link goes to your browser instead,

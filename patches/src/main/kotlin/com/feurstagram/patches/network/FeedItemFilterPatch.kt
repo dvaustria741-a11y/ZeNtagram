@@ -277,5 +277,13 @@ val feedItemFilterPatch = bytecodePatch(
             java.util.logging.Logger.getLogger("ZeNtagram")
                 .warning("${moved.message}. Hidden accounts stays empty on this build.")
         }
+
+        // One list for each signed-in account. Without it every account shares one list.
+        try {
+            hookHiddenAccountsSession()
+        } catch (moved: PatchException) {
+            java.util.logging.Logger.getLogger("ZeNtagram")
+                .warning("${moved.message}. Hidden accounts keeps one list for every account you sign in to.")
+        }
     }
 }

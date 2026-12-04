@@ -272,7 +272,8 @@ public final class Block {
         boolean hiddenAuthor = false;
         if (media != null && !drop && !HiddenAccounts.hidden().isEmpty()) {
             try {
-                hiddenAuthor = HiddenAccounts.hides(HiddenAccounts.authorOfMedia(media));
+                hiddenAuthor = HiddenAccounts.hides(HiddenAccounts.authorOfMedia(media))
+                        && !HiddenAccounts.keptInFavorites();
             } catch (Throwable t) {
                 hiddenAuthor = false; // never break the feed over a shape we did not expect
             }

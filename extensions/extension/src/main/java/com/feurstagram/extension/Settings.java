@@ -833,6 +833,11 @@ public final class Settings {
 
         LinearLayout hidden = addSection(context, column, "Hidden accounts");
         renderHiddenAccounts(context, hidden);
+
+        LinearLayout favorites = addGroup(context, column);
+        addRow(context, favorites, "Keep hidden accounts in Favorites", HiddenAccounts.FAVORITES_KEY,
+                Config.getBlocked(HiddenAccounts.FAVORITES_KEY, false));
+        sealGroup(context, favorites);
     }
 
     private static void renderHiddenAccounts(Context context, LinearLayout group) {
@@ -1824,6 +1829,9 @@ public final class Settings {
             return "Show this icon in the navigation bar. These settings open from the Feurstagram icon at the top of your profile, or by long-pressing the first icon.";
         }
         if (key.startsWith("nav_show_")) return "Show this icon in the navigation bar.";
+        if (key.equals(HiddenAccounts.FAVORITES_KEY)) {
+            return "Posts from accounts you hid still show while Home is on Favorites. For you and Following leave them out.";
+        }
         if (key.equals("fake_location_enabled")) {
             return "Replace every GPS fix Instagram reads with the coordinates below. Affects the location tag, map view and any feature that calls getLastKnownLocation.";
         }
