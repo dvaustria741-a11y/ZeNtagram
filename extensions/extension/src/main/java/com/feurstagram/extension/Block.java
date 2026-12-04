@@ -269,11 +269,20 @@ public final class Block {
      */
     public static Object filterFeedMedia(Object media) {
         boolean drop = media != null && MEDIA_IS_AD.get()[0] && Config.isAdsBlocked();
-        if (DebugBridge.isNetworkTraceEnabled()) {
-            Log.i("FeurFeed", (drop ? "drop " : "keep ")
-                    + (MEDIA_IS_AD.get()[0] ? "sponsored media" : "media"));
+        boolean hiddenAuthor = false;
+        if (media != null && !drop && !HiddenAccounts.hidden().isEmpty()) {
+            try {
+                hiddenAuthor = HiddenAccounts.hides(HiddenAccounts.authorOfMedia(media));
+            } catch (Throwable t) {
+                hiddenAuthor = false; // never break the feed over a shape we did not expect
+            }
         }
-        return drop ? null : media;
+        if (DebugBridge.isNetworkTraceEnabled()) {
+            Log.i("FeurFeed", ((drop || hiddenAuthor) ? "drop " : "keep ")
+                    + (hiddenAuthor ? "hidden account media"
+                    : MEDIA_IS_AD.get()[0] ? "sponsored media" : "media"));
+        }
+        return (drop || hiddenAuthor) ? null : media;
     }
 
     /**

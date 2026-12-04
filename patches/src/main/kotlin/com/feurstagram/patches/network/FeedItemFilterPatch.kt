@@ -2,6 +2,8 @@ package com.feurstagram.patches.network
 
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
+import app.morphe.patcher.extensions.InstructionExtensions.removeInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.PatchException
@@ -15,6 +17,9 @@ import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.feurstagram.patches.shared.Constants.COMPATIBILITY_INSTAGRAM
 import com.feurstagram.patches.shared.Constants.EXTENSION
+import com.feurstagram.patches.shared.INSTAGRAM_MEDIA
+import com.feurstagram.patches.shared.INSTAGRAM_USER
+import com.feurstagram.patches.shared.pandoGetter
 
 private const val BLOCK_CLASS = "Lcom/feurstagram/extension/Block;"
 
@@ -46,6 +51,16 @@ internal object FeedItemParseFromJsonFingerprint : Fingerprint(
 )
 
 private const val MEDIA_TYPE = "Lcom/instagram/feed/media/Media;"
+
+private const val HIDDEN_ACCOUNTS_CLASS = "Lcom/feurstagram/extension/HiddenAccounts;"
+private const val HIDDEN_ACCOUNTS_PATCH = "Hidden accounts"
+
+// The extension's stub for a post's author, filled below with calls to the getters
+// that read a Media's user and that user's username.
+internal object AuthorOfMediaStubFingerprint : Fingerprint(
+    definingClass = HIDDEN_ACCOUNTS_CLASS,
+    name = "authorOfMedia",
+)
 
 // Instagram's media deserialiser. A sponsored post reaches the feed wrapped in
 // the same "media_or_ad" unit as an organic one, so the feed-item hook alone
@@ -232,6 +247,35 @@ val feedItemFilterPatch = bytecodePatch(
                 definingClass = reference.definingClass,
                 name = "unsafeParseFromJson",
             ).method.hookMediaFieldHash()
+        }
+
+        // Hidden accounts needs the author of each post the feed filter sees. If a
+        // release moves what the getters are found by, the feed filtering above
+        // still goes in and the list simply hides nothing.
+        try {
+            val owner = pandoGetter(HIDDEN_ACCOUNTS_PATCH, INSTAGRAM_MEDIA, "user", INSTAGRAM_USER)
+            val username = pandoGetter(HIDDEN_ACCOUNTS_PATCH, INSTAGRAM_USER, "username", "Ljava/lang/String;")
+            AuthorOfMediaStubFingerprint.method.apply {
+                removeInstructions(instructions.count())
+                addInstructionsWithLabels(
+                    0,
+                    """
+                        check-cast p0, $INSTAGRAM_MEDIA
+                        invoke-virtual { p0 }, $INSTAGRAM_MEDIA->${owner.name}()${owner.returnType}
+                        move-result-object p0
+                        if-nez p0, :user
+                        const/4 p0, 0x0
+                        return-object p0
+                        :user
+                        invoke-virtual { p0 }, $INSTAGRAM_USER->${username.name}()${username.returnType}
+                        move-result-object p0
+                        return-object p0
+                    """,
+                )
+            }
+        } catch (moved: PatchException) {
+            java.util.logging.Logger.getLogger("ZeNtagram")
+                .warning("${moved.message}. Hidden accounts stays empty on this build.")
         }
     }
 }

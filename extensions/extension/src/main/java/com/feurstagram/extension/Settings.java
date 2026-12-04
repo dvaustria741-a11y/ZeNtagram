@@ -30,7 +30,9 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.text.InputType;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -828,6 +830,92 @@ public final class Settings {
         LinearLayout feed = addGroup(context, column);
         addRow(context, feed, "Following feed only", "limit_following_feed", Config.isFollowingFeedOnly());
         sealGroup(context, feed);
+
+        LinearLayout hidden = addSection(context, column, "Hidden accounts");
+        renderHiddenAccounts(context, hidden);
+    }
+
+    private static void renderHiddenAccounts(Context context, LinearLayout group) {
+        group.removeAllViews();
+        LinearLayout add = makeRow(context, group, "Add a username",
+                "Posts from these accounts leave your home feed on the next refresh.");
+        add.setOnClickListener(v -> askHiddenAccount(context, () -> renderHiddenAccounts(context, group)));
+        for (String name : HiddenAccounts.list()) {
+            LinearLayout row = makeRow(context, group, "@" + name, null);
+            Button remove = makeButton(context, "Remove", 0, ON_SURFACE, false);
+            remove.setBackground(outlined(context, OUTLINE_VARIANT));
+            remove.setOnClickListener(v -> {
+                HiddenAccounts.remove(name);
+                renderHiddenAccounts(context, group);
+            });
+            row.addView(remove, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        sealGroup(context, group);
+    }
+
+    private static void askHiddenAccount(Context context, Runnable done) {
+        try {
+            Dialog dialog = new Dialog(context);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+            FrameLayout frame = cardFrame(context);
+            LinearLayout card = addCard(context, frame);
+
+            TextView title = new TextView(context);
+            title.setText("Hide an account");
+            titleLarge(title);
+            card.addView(title);
+
+            EditText field = new EditText(context);
+            field.setHint("Username");
+            field.setSingleLine(true);
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            field.setTextColor(ON_SURFACE);
+            field.setHintTextColor(ON_SURFACE_VARIANT);
+            LinearLayout.LayoutParams fieldLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            fieldLp.setMargins(0, dp(context, 16), 0, 0);
+            card.addView(field, fieldLp);
+
+            LinearLayout buttons = new LinearLayout(context);
+            buttons.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams buttonsLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            buttonsLp.setMargins(0, dp(context, 24), 0, 0);
+            card.addView(buttons, buttonsLp);
+
+            Button cancel = makeButton(context, "Cancel", 0, ON_SURFACE, false);
+            cancel.setBackground(outlined(context, OUTLINE_VARIANT));
+            cancel.setOnClickListener(v -> dialog.dismiss());
+            buttons.addView(cancel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            View spacer = new View(context);
+            buttons.addView(spacer, new LinearLayout.LayoutParams(dp(context, 8), 1));
+
+            Button hide = makeButton(context, "Hide", PRIMARY, ON_PRIMARY, true);
+            hide.setOnClickListener(v -> {
+                if (HiddenAccounts.add(field.getText().toString()) == null) {
+                    Toast.makeText(context, "That is not a valid username", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                dialog.dismiss();
+                done.run();
+            });
+            buttons.addView(hide, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            dialog.setContentView(frame);
+            dialog.setCanceledOnTouchOutside(true);
+            styleWindow(dialog, 0, 0.6f);
+            Window window = dialog.getWindow();
+            if (window != null) {
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+                        | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+            }
+            dialog.show();
+        } catch (Throwable t) {
+            Toast.makeText(context, "Unable to open this dialog", Toast.LENGTH_LONG).show();
+        }
     }
 
     private static void buildLanding(Context context, LinearLayout column) {
