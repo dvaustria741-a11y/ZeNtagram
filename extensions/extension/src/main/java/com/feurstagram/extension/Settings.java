@@ -1456,7 +1456,7 @@ public final class Settings {
                 Config.setFakeLng(lng);
                 Config.setNeedsRestart();
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
-                    coordLabel.setText(formatCoords(lat, lng));
+                    coordLabel.setText(formatCoords(Config.getFakeLat(), Config.getFakeLng()));
                     dialog.dismiss();
                 });
             }
@@ -1510,6 +1510,8 @@ public final class Settings {
             "  {attribution:'&copy; OpenStreetMap contributors',maxZoom:19}).addTo(map);" +
             "var marker=L.marker([lat,lng],{draggable:true}).addTo(map);" +
             "function updateCoords(la,ln){" +
+            "  ln=((ln+180)%360+360)%360-180;" +
+            "  la=Math.max(-90,Math.min(90,la));" +
             "  lat=la; lng=ln;" +
             "  document.getElementById('coords').textContent=la.toFixed(6)+', '+ln.toFixed(6);" +
             "}" +

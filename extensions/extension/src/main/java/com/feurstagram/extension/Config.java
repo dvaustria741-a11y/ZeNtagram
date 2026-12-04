@@ -528,7 +528,15 @@ public final class Config {
     /** Stored longitude for the fake fix, or 0.0 if never set. */
     public static double getFakeLng() {
         long bits = getLong("fake_location_lng", Double.doubleToRawLongBits(DEFAULT_LNG));
-        return Double.longBitsToDouble(bits);
+        return normalizeLongitude(Double.longBitsToDouble(bits));
+    }
+
+    /** Leaflet keeps counting past 180 when the map is panned around the world; fold it back into range. */
+    static double normalizeLongitude(double lng) {
+        if (Double.isNaN(lng) || Double.isInfinite(lng)) return lng;
+        if (lng >= -180.0 && lng <= 180.0) return lng;
+        double wrapped = ((lng + 180.0) % 360.0 + 360.0) % 360.0 - 180.0;
+        return wrapped;
     }
 
     public static void setFakeLat(double lat) {
@@ -536,7 +544,7 @@ public final class Config {
     }
 
     public static void setFakeLng(double lng) {
-        putLong("fake_location_lng", Double.doubleToRawLongBits(lng));
+        putLong("fake_location_lng", Double.doubleToRawLongBits(normalizeLongitude(lng)));
     }
 
     // -------------------------------------------------------------------------
