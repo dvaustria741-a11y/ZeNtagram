@@ -43,6 +43,8 @@ final class ViewHiding {
         new Rule("hide_comment_gifs", "layout_comment_thread_animated_image_picker_button"),
         new Rule("hide_comment_emoji_row",
                 "comment_emoji_picker_v1_parent", "comment_emoji_picker_v1_emoji_container"),
+        new Rule("hide_comment_search_prompt", "layout_meta_ai_scrollable_component"),
+        new Rule("hide_comment_gift", "comment_composer_appreciation_gift_button"),
         new Rule("hide_post_captions", "media_caption_component"),
         new Rule("hide_reel_captions", "clips_caption_component"),
     };
@@ -126,6 +128,10 @@ final class ViewHiding {
                 "Hide the GIF button next to the comment box."});
         rows.add(new String[] {"hide_comment_emoji_row", "Emoji row in comments",
                 "Hide the row of quick emoji above the comment box."});
+        rows.add(new String[] {"hide_comment_search_prompt", "Search prompt in comments",
+                "Hide the Meta AI search prompt at the top of comments."});
+        rows.add(new String[] {"hide_comment_gift", "Gift button in comments",
+                "Hide the gift button in the comment box."});
         rows.add(new String[] {"hide_post_captions", "Captions on posts",
                 "Hide the caption under feed posts."});
         rows.add(new String[] {"hide_reel_captions", "Captions on Reels",

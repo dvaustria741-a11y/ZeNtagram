@@ -6,6 +6,13 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Added
 
+- **Thicker story progress bar** (Tweaks, off by default). Stretches the story viewer's progress bar
+  (`reel_viewer_progress_bar`) to twice its height and puts it back when turned off. Ported from
+  HushGram, fixed at twice with no 3x choice. Not compiled or run yet.
+- **Search prompt in comments** and **Gift button in comments** hide toggles (Hide parts of screens),
+  using `layout_meta_ai_scrollable_component` and `comment_composer_appreciation_gift_button` from
+  HushGram. Not confirmed on a device.
+
 - **Glass in chats** (Tweaks, off by default). In a conversation, round glass discs sit behind the header
   buttons and the message bar becomes a glass pill that blurs the messages under it (Android 12 and
   newer). Views are found by name (`thread_view_root`, `header_left_button`, `header_right_buttons`,
