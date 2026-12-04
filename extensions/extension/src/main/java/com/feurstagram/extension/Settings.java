@@ -906,6 +906,7 @@ public final class Settings {
 
         LinearLayout links = addSection(context, column, "Links");
         addRow(context, links, "Sanitize sharing links", "sanitize_links", LinkCleaner.isEnabled());
+        addRow(context, links, "Open links in external browser", "open_links_externally", ExternalBrowser.isEnabled());
         sealGroup(context, links);
 
         LinearLayout probe = addSection(context, column, "Instants probe");
@@ -1683,6 +1684,9 @@ public final class Settings {
             return "Stop the usage analytics Instagram uploads in the background. Sign-in, security checks and messages are not affected. Stays reversible under the permanent lock.";
         }
         if (key.equals("limit_following_feed")) return "Show only accounts you follow (needs the feed unblocked).";
+        if (key.equals("open_links_externally")) {
+            return "Open web links in your usual browser instead of Instagram's, without the click tracker. Ads and Meta's own sites stay in the app. Needs the Sanitize sharing links patch.";
+        }
         if (key.equals("sanitize_links")) {
             return "Remove tracking tags from the links you copy or share, and open bio links without Instagram's click tracker. The link still opens the same page.";
         }

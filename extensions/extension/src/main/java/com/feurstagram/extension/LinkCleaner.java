@@ -112,11 +112,13 @@ public final class LinkCleaner {
      * shim opens directly. Every other intent goes as it came.
      */
     public static void startActivity(Context context, Intent intent) {
+        if (ExternalBrowser.open(context, intent)) return;
         context.startActivity(sanitizedStart(intent));
     }
 
     /** Stands in for {@link Context#startActivity(Intent, Bundle)}, the same way. */
     public static void startActivity(Context context, Intent intent, Bundle options) {
+        if (ExternalBrowser.open(context, intent)) return;
         context.startActivity(sanitizedStart(intent), options);
     }
 
@@ -268,6 +270,16 @@ public final class LinkCleaner {
         }
         if (out == null) return text;
         return out.append(text, last, text.length()).toString();
+    }
+
+    /** [url] without Meta's click id, fbclid, on any host, or itself when it has none or cannot be read. */
+    static String withoutClickId(String url) {
+        if (url == null) return null;
+        try {
+            return withoutKeys(url, pair -> keyOf(pair).equals("fbclid"), false);
+        } catch (Throwable t) {
+            return url;
+        }
     }
 
     /** [url] without the tracking keys, or itself when it has none, is not an Instagram web link, or cannot be read. */
