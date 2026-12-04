@@ -1483,7 +1483,7 @@ public final class Settings {
                 Config.setFakeLng(lng);
                 Config.setNeedsRestart();
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
-                    coordLabel.setText(formatCoords(lat, lng));
+                    coordLabel.setText(formatCoords(Config.getFakeLat(), Config.getFakeLng()));
                     dialog.dismiss();
                 });
             }
@@ -1503,6 +1503,10 @@ public final class Settings {
         });
 
         dialog.setContentView(root);
+        Window dialogWindow = dialog.getWindow();
+        if (dialogWindow != null) {
+            dialogWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
         dialog.show();
     }
 
@@ -1516,7 +1520,16 @@ public final class Settings {
             "<style>" +
             "* { margin:0; padding:0; box-sizing:border-box; }" +
             "html,body { width:100%; height:100%; background:#0E0E0E; font-family:sans-serif; }" +
-            "#map { width:100%; height:calc(100% - 72px); }" +
+            "#map { position:absolute; top:56px; left:0; right:0; bottom:72px; }" +
+            "#search { position:fixed; top:0; left:0; right:0; height:56px; z-index:1000; background:#1B1B1B;" +
+            "  display:flex; align-items:center; padding:0 12px; gap:8px; }" +
+            "#q { flex:1; min-width:0; height:40px; border:none; border-radius:20px; padding:0 16px;" +
+            "  background:#2A2A2A; color:#FFFFFF; font-size:15px; outline:none; }" +
+            "#go { height:40px; border:none; border-radius:20px; padding:0 18px; background:#FFFFFF;" +
+            "  color:#101010; font-size:14px; font-weight:500; }" +
+            "#results { position:fixed; top:60px; left:12px; right:12px; z-index:1000; background:#1B1B1B;" +
+            "  border-radius:16px; max-height:45%; overflow-y:auto; display:none; }" +
+            "#results div { padding:12px 16px; color:#E0E0E0; font-size:14px; border-bottom:1px solid #2A2A2A; }" +
             "#bar { position:fixed; bottom:0; left:0; right:0; height:72px;" +
             "  background:#1B1B1B; display:flex; align-items:center; padding:0 16px; gap:12px; }" +
             "#coords { flex:1; color:#ABABAB; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }" +
@@ -1525,6 +1538,11 @@ public final class Settings {
             "</style>" +
             "</head>" +
             "<body>" +
+            "<div id='search'>" +
+            "  <input id='q' type='search' placeholder='Search a place' autocomplete='off'>" +
+            "  <button id='go'>Search</button>" +
+            "</div>" +
+            "<div id='results'></div>" +
             "<div id='map'></div>" +
             "<div id='bar'>" +
             "  <span id='coords'>" + formatCoords(initLat, initLng) + "</span>" +
@@ -1537,6 +1555,8 @@ public final class Settings {
             "  {attribution:'&copy; OpenStreetMap contributors',maxZoom:19}).addTo(map);" +
             "var marker=L.marker([lat,lng],{draggable:true}).addTo(map);" +
             "function updateCoords(la,ln){" +
+            "  ln=((ln+180)%360+360)%360-180;" +
+            "  la=Math.max(-90,Math.min(90,la));" +
             "  lat=la; lng=ln;" +
             "  document.getElementById('coords').textContent=la.toFixed(6)+', '+ln.toFixed(6);" +
             "}" +
@@ -1544,7 +1564,45 @@ public final class Settings {
             "  var p=e.target.getLatLng();" +
             "  updateCoords(p.lat,p.lng);" +
             "});" +
+            "function showResults(list,failed){" +
+            "  var box=document.getElementById('results');" +
+            "  box.textContent='';" +
+            "  if(failed||!list.length){" +
+            "    var n=document.createElement('div');" +
+            "    n.textContent=failed?'Search failed. Check your connection.':'No results';" +
+            "    box.appendChild(n);" +
+            "  }else{" +
+            "    list.forEach(function(r){" +
+            "      var d=document.createElement('div');" +
+            "      d.textContent=r.display_name;" +
+            "      d.addEventListener('click',function(){" +
+            "        var la=parseFloat(r.lat), ln=parseFloat(r.lon);" +
+            "        if(isNaN(la)||isNaN(ln)) return;" +
+            "        map.setView([la,ln],15);" +
+            "        marker.setLatLng([la,ln]);" +
+            "        updateCoords(la,ln);" +
+            "        box.style.display='none';" +
+            "        document.getElementById('q').blur();" +
+            "      });" +
+            "      box.appendChild(d);" +
+            "    });" +
+            "  }" +
+            "  box.style.display='block';" +
+            "}" +
+            "function runSearch(){" +
+            "  var q=document.getElementById('q').value.trim();" +
+            "  if(!q) return;" +
+            "  fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q='+encodeURIComponent(q))" +
+            "    .then(function(r){return r.json();})" +
+            "    .then(function(list){showResults(list,false);})" +
+            "    .catch(function(){showResults([],true);});" +
+            "}" +
+            "document.getElementById('go').addEventListener('click',runSearch);" +
+            "document.getElementById('q').addEventListener('keydown',function(e){" +
+            "  if(e.key==='Enter'){e.preventDefault();runSearch();}" +
+            "});" +
             "map.on('click',function(e){" +
+            "  document.getElementById('results').style.display='none';" +
             "  marker.setLatLng(e.latlng);" +
             "  updateCoords(e.latlng.lat,e.latlng.lng);" +
             "});" +
