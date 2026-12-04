@@ -6,9 +6,13 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Added
 
-- **Glass navigation bar** (Tweaks, off by default). Draws the bottom tab bar as a rounded, see-through
-  pill inside the bar's own bounds, and puts the earlier background back when turned off. A tint, not a
-  blur, and no tab highlight. Inspired by HushGram's Glass tab bar, not a port. Not compiled or run yet.
+- **Glass navigation bar** (Tweaks, off by default), with **Blur behind the glass bar** and **Highlight the
+  active tab** (both on once the bar is on). The bottom tab bar becomes a rounded pill with a thin edge;
+  the tab Instagram marks selected gets a lighter capsule that slides to the next one; on Android 12 and
+  newer the pill blurs the screens under it, which then run under the bar (`layout_container_main`'s
+  bottom margin is set to 0 while it is on and put back when off). Method from HushGram's Glass tab bar,
+  not a port. A video in a SurfaceView cannot be recorded and shows as a clear gap. Not compiled or run
+  yet. If the blur throws three times it stays off until restart and the pill is the plain tint.
 
 - **Tweaks group on the main settings screen.** Highest refresh rate and Skip build expired screen are
   now toggles there, and a Hide parts of screens row opens a page with the profile, comment, caption

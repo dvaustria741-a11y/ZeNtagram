@@ -720,6 +720,8 @@ public final class Settings {
         LinearLayout tweaks = addSection(context, column, "Tweaks");
         addRow(context, tweaks, "Highest refresh rate", "highest_refresh_rate", RefreshRate.isEnabled());
         addRow(context, tweaks, "Glass navigation bar", "glass_nav_bar", GlassNavBar.isEnabled());
+        addRow(context, tweaks, "Blur behind the glass bar", "glass_nav_blur", Config.getBlocked("glass_nav_blur", true));
+        addRow(context, tweaks, "Highlight the active tab", "glass_nav_highlight", Config.getBlocked("glass_nav_highlight", true));
         addRow(context, tweaks, "Skip build expired screen", "remove_build_expired", BuildExpiry.suppress());
         addSectionRow(context, tweaks, "eye_off", "Hide parts of screens", hideViewsSummary(),
                 () -> pages.open("Hide parts of screens", "Hide pieces of profiles, comments and captions.",
@@ -1588,6 +1590,12 @@ public final class Settings {
             return "Stop the usage analytics Instagram uploads in the background. Sign-in, security checks and messages are not affected. Stays reversible under the permanent lock.";
         }
         if (key.equals("limit_following_feed")) return "Show only accounts you follow (needs the feed unblocked).";
+        if (key.equals("glass_nav_blur")) {
+            return "Blur what is behind the glass bar and let the screens run under it. Needs Android 12 or newer and Glass navigation bar on. Applies after the restart.";
+        }
+        if (key.equals("glass_nav_highlight")) {
+            return "A lighter capsule behind the tab you are on, sliding to the next one. Needs Glass navigation bar on. Applies after the restart.";
+        }
         if (key.equals("glass_nav_bar")) {
             return "Draw the bottom bar as a floating, rounded, see-through pill. A tint, not a blur. Applies after the restart.";
         }
