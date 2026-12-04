@@ -904,6 +904,10 @@ public final class Settings {
         addRow(context, screenshots, "Allow screenshots everywhere", "allow_screenshots", ScreenCapture.isEnabled());
         sealGroup(context, screenshots);
 
+        LinearLayout links = addSection(context, column, "Links");
+        addRow(context, links, "Sanitize sharing links", "sanitize_links", LinkCleaner.isEnabled());
+        sealGroup(context, links);
+
         LinearLayout probe = addSection(context, column, "Instants probe");
         addRow(context, probe, "Record response structure", "instants_probe", InstantsProbe.isEnabled());
         sealGroup(context, probe);
@@ -1679,6 +1683,9 @@ public final class Settings {
             return "Stop the usage analytics Instagram uploads in the background. Sign-in, security checks and messages are not affected. Stays reversible under the permanent lock.";
         }
         if (key.equals("limit_following_feed")) return "Show only accounts you follow (needs the feed unblocked).";
+        if (key.equals("sanitize_links")) {
+            return "Remove tracking tags from the links you copy or share, and open bio links without Instagram's click tracker. The link still opens the same page.";
+        }
         if (key.equals("thick_story_bar")) {
             return "Draw the bar along the top of a story twice as thick. Takes effect on the next story you open.";
         }

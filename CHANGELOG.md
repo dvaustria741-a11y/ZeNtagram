@@ -6,6 +6,14 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Added
 
+- **Sanitize sharing links** (Privacy → Links, on by default). `SanitizeSharingLinksPatch` rewrites every
+  `ClipboardManager.setPrimaryClip` and `setText`, `Intent.createChooser` and `Context.startActivity`
+  call in the app to a `LinkCleaner` stand-in. It removes `igsh`, `igshid`, `igsi`, `stkn`, `fbclid`, the
+  `utm_` keys and the rotating four-letter share id from Instagram links in copied or shared text, and
+  opens `l.instagram.com` bio links straight to their page. Framework calls only, so no obfuscated
+  names. Ported from HushGram without its Sharing domain, its permalink parser hook and its in-app
+  browser menu hook. If no call is found to reroute, patching stops with a message. Not compiled or run yet.
+
 - **Tweaks are button rows now.** The main screen's Tweaks group has three rows that open pages: Glass
   (nav bar, blur, tab highlight, chats), Hide parts of screens, and More tweaks (refresh rate, story bar,
   build expired screen).
