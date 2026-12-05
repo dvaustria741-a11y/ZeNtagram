@@ -24,16 +24,14 @@ private object NoteMusicSelectionFingerprint : Fingerprint(
 
 private object NewSongSheetFingerprint : Fingerprint(
     custom = { method, _ ->
-        val insns = method.implementation?.instructions?.toList() ?: return@custom false
-        val hasString = insns.any {
+        val insns = method.implementation?.instructions?.toList().orEmpty()
+        insns.any {
             ((it as? ReferenceInstruction)?.reference as? StringReference)
                 ?.string == "new_song"
-        }
-        val hasCap = insns.any {
+        } && insns.any {
             (it as? NarrowLiteralInstruction)?.narrowLiteral
                 ?.let { v -> v == 30 || v == 30_000 } == true
         }
-        hasString && hasCap
     },
 )
 
