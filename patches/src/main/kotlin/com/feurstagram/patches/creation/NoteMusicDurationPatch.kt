@@ -24,15 +24,14 @@ private object NoteMusicSelectionFingerprint : Fingerprint(
 
 private object NewSongSheetFingerprint : Fingerprint(
     custom = { method, _ ->
-        val instructions = method.implementation?.instructions?.toList() ?: return@Fingerprint false
-        val hasString = instructions.any {
+        val insns = method.implementation?.instructions?.toList() ?: return@custom false
+        val hasString = insns.any {
             ((it as? ReferenceInstruction)?.reference as? StringReference)
                 ?.string == "new_song"
         }
-        val hasCap = instructions.any {
-            (it as? NarrowLiteralInstruction)?.narrowLiteral?.let { v ->
-                v == 30L || v == 30_000L
-            } == true
+        val hasCap = insns.any {
+            (it as? NarrowLiteralInstruction)?.narrowLiteral
+                ?.let { v -> v == 30 || v == 30_000 } == true
         }
         hasString && hasCap
     },
@@ -42,10 +41,10 @@ private val CONST_OPCODES = setOf(
     Opcode.CONST_4, Opcode.CONST_16, Opcode.CONST, Opcode.CONST_HIGH16,
 )
 
-private fun isCap(v: Long) = v == 30L || v == 30_000L
+private fun isCap(v: Int) = v == 30 || v == 30_000
 
-private fun replacement(original: Long, register: Int): String = when (original) {
-    30L  -> "const/16 v$register, 0x3c"
+private fun replacement(original: Int, register: Int): String = when (original) {
+    30   -> "const/16 v$register, 0x3c"
     else -> "const/16 v$register, 0xea60"
 }
 
