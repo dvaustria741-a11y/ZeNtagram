@@ -18,6 +18,8 @@ from loguru import logger
 logger.remove()
 from androguard.core.dex import DEX  # noqa: E402
 
+NOTE_BUBBLE_VIEW = "Lcom/instagram/direct/inbox/notes/ui/NoteBubbleView;"
+HEART_EMITTER = "Lcom/instagram/ui/widget/heartemitter/IconEmitterView;"
 NOTE_AUDIENCE = "Lcom/instagram/direct/inbox/notes/models/domain/NoteAudience;"
 INSTAGRAM_USER = "Lcom/instagram/user/model/User;"
 REEL_INTF = "Lcom/instagram/model/reels/ReelResponseItemIntf;"
@@ -305,6 +307,20 @@ def main(folder):
                 parsers.append((cls, m))
     check(len(parsers) == 1, "Reel parser (ReelParserFingerprint): exactly 1 match",
           ", ".join(c.get_name() for c, _ in parsers) or "none")
+
+    # 7. The note viewer sheet hook: one NoteBubbleView.onAttachedToWindow()V, and the two class
+    # names CloseFriendsButton looks for at runtime by simple name.
+    bubble = dexes.class_by(NOTE_BUBBLE_VIEW)
+    if check(bubble is not None, "NoteBubbleView is defined exactly once"):
+        attach = [m for m in bubble.get_methods()
+                  if m.get_name() == "onAttachedToWindow" and not descriptor_params(m)
+                  and descriptor_return(m) == "V"]
+        check(len(attach) == 1, "NoteBubbleView has exactly one onAttachedToWindow()V",
+              f"{len(attach)} found, {len(instructions(attach[0])) if attach else 0} instructions")
+        check(bubble.get_name().rsplit("/", 1)[-1] == "NoteBubbleView;",
+              "NoteBubbleView simple name is intact (CloseFriendsButton matches it at runtime)")
+    check(dexes.class_by(HEART_EMITTER) is not None,
+          "IconEmitterView is defined exactly once (CloseFriendsButton matches its simple name)")
 
     finish()
 
