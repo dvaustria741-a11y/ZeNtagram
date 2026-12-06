@@ -121,6 +121,7 @@ public final class Settings {
     public static void installHomeTabWatcher(ViewGroup tabBar) {
         if (tabBar == null) return;
         Activities.track(tabBar.getContext());
+        CrashTrace.install(tabBar.getContext());
         Grayscale.install(tabBar.getContext());
         RefreshRate.install(tabBar.getContext());
         ViewHiding.install();

@@ -99,6 +99,12 @@ All notable changes to Feurstagram should be documented in this file.
   text file in Downloads, to find where other people's instants carry their full-size file. It also
   describes the structure of the notes in Instagram's local notes database (`NotesDbProbe`).
 
+### Added
+
+- **Crash trace to clipboard** (temporary diagnostic). After a crash, the next launch copies the stack
+  trace to the clipboard. For the Notes creation screen crash; to be removed once it is fixed. Not
+  compiled or run yet.
+
 ### Removed
 
 - **Official account card.** The first-launch card asking to follow @feurstagram_off is gone, with its
