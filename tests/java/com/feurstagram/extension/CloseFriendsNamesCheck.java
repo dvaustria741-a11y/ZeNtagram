@@ -39,6 +39,9 @@ public final class CloseFriendsNamesCheck {
         eq(1020, CloseFriendsNames.buttonLeft(1040, 8, 52, 1080, 8), "clamped inside the host");
         eq(8, CloseFriendsNames.buttonLeft(-50, 8, 52, 1080, 8), "never left of the margin");
 
+        eq(948, CloseFriendsNames.alignRight(1000, 52, 1080, 8), "right-aligned to the bubble edge");
+        eq(1020, CloseFriendsNames.alignRight(1200, 52, 1080, 8), "right-aligned, clamped inside the host");
+
         System.out.println(failed == 0 ? "\nall checks pass" : "\n" + failed + " FAILED");
         if (failed != 0) System.exit(1);
     }

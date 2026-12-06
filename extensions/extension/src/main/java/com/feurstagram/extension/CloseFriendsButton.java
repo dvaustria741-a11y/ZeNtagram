@@ -21,14 +21,16 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
- * A "View" button on the note viewer sheet, next to the account's name, that opens the local list
- * from {@link CloseFriendsOf}. It appears only when the account named in the sheet is in that list.
+ * A "View" button on the note viewer sheet that opens the local list from {@link CloseFriendsOf}.
+ * It sits next to the account's name when that name is found, else above the bubble. It is green
+ * when the account named in the sheet is in the list and grey when it is not (or not found), so a
+ * grey button on a note with the green star means that account was never recorded.
  *
  * <p>The patch calls {@link #onBubble} from NoteBubbleView.onAttachedToWindow. A bubble is the
- * viewer sheet's when its nearest ancestor holding a heart emitter holds exactly one bubble: the
- * Notes tray has many bubbles and no emitter. The account name is the first word of any text in
- * that sheet, outside the bubble, that is a username in the list. Both are guesses about the
- * layout, not facts read from it: check them on the phone. Main thread only.
+ * viewer sheet's when its nearest ancestor holding a heart emitter or a "Reply to" field holds
+ * exactly one bubble: the Notes tray has many bubbles and neither. These are guesses about the
+ * layout, not facts read from it: if no button shows on the sheet, this detection failed. Main
+ * thread only.
  */
 public final class CloseFriendsButton {
 
@@ -42,6 +44,7 @@ public final class CloseFriendsButton {
     private static final int GAP_DP = 8;
     private static final int MARGIN_DP = 8;
     private static final int GREEN = 0xFF2ECC71;
+    private static final int GREY = 0xFF8E8E93;
 
     private static final Map<View, State> STATES = new WeakHashMap<>();
 
@@ -116,7 +119,7 @@ public final class CloseFriendsButton {
 
     // --- Finding the sheet --------------------------------------------------------------
 
-    /** The nearest ancestor with a heart emitter that holds only this bubble, else null. */
+    /** The nearest ancestor with a heart emitter or a "Reply to" field that holds only this bubble, else null. */
     private static View sheetRootOf(View bubble) {
         ViewParent parent = bubble.getParent();
         for (int level = 0; level < CLIMB_LIMIT && parent instanceof ViewGroup; level++) {
@@ -128,7 +131,7 @@ public final class CloseFriendsButton {
         return null;
     }
 
-    /** {bubbles, emitters} below {@code root}, within the node limit. */
+    /** {bubbles, markers} below {@code root}, within the node limit; a marker is an emitter or a reply field. */
     private static int[] count(ViewGroup root) {
         int[] counts = new int[2];
         ArrayDeque<View> queue = new ArrayDeque<>();
@@ -138,13 +141,52 @@ public final class CloseFriendsButton {
             View view = queue.poll();
             String name = view.getClass().getSimpleName();
             if (name.equals(BUBBLE_CLASS)) counts[0]++;
-            else if (name.equals(EMITTER_CLASS)) counts[1]++;
+            else if (name.equals(EMITTER_CLASS) || isReplyField(view)) counts[1]++;
             if (view instanceof ViewGroup) {
                 ViewGroup group = (ViewGroup) view;
                 for (int i = 0; i < group.getChildCount(); i++) queue.add(group.getChildAt(i));
             }
         }
         return counts;
+    }
+
+    private static boolean isReplyField(View view) {
+        if (!(view instanceof TextView)) return false;
+        CharSequence hint = ((TextView) view).getHint();
+        return hint != null && hint.toString().toLowerCase(java.util.Locale.ROOT).contains("reply to");
+    }
+
+    /**
+     * The visible text just above the bubble, outside it: the header row when its name was not
+     * matched. Null when nothing sits above the bubble.
+     */
+    private static TextView headerAbove(View root, View bubble) {
+        int[] b = new int[2];
+        bubble.getLocationInWindow(b);
+        TextView best = null;
+        int bestBottom = Integer.MIN_VALUE;
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(root);
+        int seen = 0;
+        int[] t = new int[2];
+        while (!queue.isEmpty() && seen++ < NODE_LIMIT) {
+            View view = queue.poll();
+            if (view == bubble) continue;
+            if (view instanceof TextView && !(view instanceof android.widget.EditText) && view.isShown()
+                    && view.getWidth() > 0 && ((TextView) view).getText().length() > 0) {
+                view.getLocationInWindow(t);
+                int bottom = t[1] + view.getHeight();
+                if (bottom <= b[1] && bottom > bestBottom) {
+                    bestBottom = bottom;
+                    best = (TextView) view;
+                }
+            }
+            if (view instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) view;
+                for (int i = 0; i < group.getChildCount(); i++) queue.add(group.getChildAt(i));
+            }
+        }
+        return best;
     }
 
     /** The first text in the sheet, outside the bubble, whose words include a name from the list. */
@@ -176,14 +218,16 @@ public final class CloseFriendsButton {
                 state.names = CloseFriendsOf.currentNames();
                 state.revision = revision;
             }
-            TextView header = state.names.isEmpty() ? null : findHeader(state.root, state.bubble, state.names);
-            if (header == null || header.getWidth() == 0) {
+            if (!state.bubble.isShown() || state.bubble.getWidth() == 0) {
                 if (state.button != null) state.button.setVisibility(View.GONE);
                 return;
             }
-            ViewGroup host = hostFor(header);
+            TextView named = state.names.isEmpty() ? null : findHeader(state.root, state.bubble, state.names);
+            TextView header = named != null ? named : headerAbove(state.root, state.bubble);
+            View anchor = header != null ? header : state.bubble;
+            ViewGroup host = hostFor(anchor);
             if (host == null) return;
-            Context context = header.getContext();
+            Context context = anchor.getContext();
             if (state.button == null || state.button.getParent() != host) {
                 removeButton(state);
                 state.button = makeButton(context);
@@ -191,10 +235,34 @@ public final class CloseFriendsButton {
                         ViewGroup.LayoutParams.WRAP_CONTENT, dp(context, HEIGHT_DP)));
             }
             state.button.setVisibility(View.VISIBLE);
-            place(host, header, state.button, context);
+            paint(state.button, context, named != null);
+            if (header != null) place(host, header, state.button, context);
+            else placeAbove(host, state.bubble, state.button, context);
         } catch (Throwable ignored) {
             // Keep the last state.
         }
+    }
+
+    private static void paint(TextView button, Context context, boolean inList) {
+        int color = inList ? GREEN : GREY;
+        button.setTextColor(color);
+        if (button.getBackground() instanceof GradientDrawable) {
+            ((GradientDrawable) button.getBackground()).setStroke(dp(context, 1), color);
+        }
+    }
+
+    /** No name was found: the button sits over the bubble's top right corner, inside the host. */
+    private static void placeAbove(ViewGroup host, View bubble, TextView button, Context context) {
+        int[] b = new int[2];
+        int[] o = new int[2];
+        bubble.getLocationInWindow(b);
+        host.getLocationInWindow(o);
+        int width = button.getWidth() > 0 ? button.getWidth() : dp(context, 52);
+        int left = CloseFriendsNames.alignRight(b[0] - o[0] + bubble.getWidth(), width, host.getWidth(),
+                dp(context, MARGIN_DP));
+        int top = Math.max(0, b[1] - o[1] - dp(context, HEIGHT_DP) - dp(context, 4));
+        button.setTranslationX(left - button.getLeft());
+        button.setTranslationY(top - button.getTop());
     }
 
     private static void place(ViewGroup host, TextView header, TextView button, Context context) {

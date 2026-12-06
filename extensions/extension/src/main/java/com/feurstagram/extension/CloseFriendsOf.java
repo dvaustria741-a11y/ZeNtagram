@@ -330,6 +330,7 @@ public final class CloseFriendsOf {
         long now = System.currentTimeMillis();
         synchronized (LOCK) {
             ensureLoaded();
+            adoptUnknown(viewer);
             LinkedHashMap<String, Friend> friends = ACCOUNTS.get(viewer);
             if (friends == null) {
                 if (ACCOUNTS.size() >= MAX_ACCOUNTS) return;
@@ -364,6 +365,27 @@ public final class CloseFriendsOf {
         ACCOUNTS.putAll(decode(Config.getString(PREF_KEY, "")));
     }
 
+    /**
+     * Callers hold {@link #LOCK}. Sightings made before the signed-in account was known are kept
+     * under "" and join the first account that is known, the way Hidden accounts treats names
+     * added before an account was seen.
+     */
+    private static void adoptUnknown(String viewer) {
+        if (viewer.isEmpty()) return;
+        LinkedHashMap<String, Friend> pending = ACCOUNTS.get("");
+        if (pending == null) return;
+        LinkedHashMap<String, Friend> own = ACCOUNTS.get(viewer);
+        if (own == null) own = new LinkedHashMap<>();
+        for (Map.Entry<String, Friend> e : pending.entrySet()) {
+            Friend mine = own.get(e.getKey());
+            if (mine == null || mine.last < e.getValue().last) own.put(e.getKey(), e.getValue());
+        }
+        ACCOUNTS.remove("");
+        ACCOUNTS.put(viewer, own);
+        REVISION.incrementAndGet();
+        save();
+    }
+
     /** Callers hold {@link #LOCK}. */
     private static void save() {
         String encoded = encode(ACCOUNTS);
@@ -374,6 +396,7 @@ public final class CloseFriendsOf {
         String viewer = viewer();
         synchronized (LOCK) {
             ensureLoaded();
+            adoptUnknown(viewer);
             LinkedHashMap<String, Friend> friends = ACCOUNTS.get(viewer);
             return friends == null ? new ArrayList<Friend>() : newestFirst(friends.values());
         }
@@ -413,6 +436,8 @@ public final class CloseFriendsOf {
         Settings.makeRow(context, seen, "Stories",
                 REELS_READ.get() == 0 ? "None loaded yet. Open the Stories tray."
                         : REELS_READ.get() + " read, " + REELS_CLOSE_FRIENDS.get() + " with Close Friends media");
+        Settings.makeRow(context, seen, "Signed-in account",
+                viewer().isEmpty() ? "Not seen yet. Sightings wait until it is." : "Known");
         Settings.makeRow(context, seen, "Instants", INSTANTS_STATUS);
         Settings.makeRow(context, seen, "Posts", POSTS_STATUS);
         Settings.sealGroup(context, seen);

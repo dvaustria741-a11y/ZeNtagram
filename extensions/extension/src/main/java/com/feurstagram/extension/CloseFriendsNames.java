@@ -42,4 +42,9 @@ final class CloseFriendsNames {
         int most = hostWidth - buttonWidth - margin;
         return Math.max(margin, Math.min(wanted, most));
     }
+
+    /** Left edge of a button of {@code width} whose right edge sits at {@code rightEdge}, kept inside the host. */
+    static int alignRight(int rightEdge, int width, int hostWidth, int margin) {
+        return buttonLeft(rightEdge - width, 0, width, hostWidth, margin);
+    }
 }
