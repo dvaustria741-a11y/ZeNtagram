@@ -1,5 +1,6 @@
 package com.feurstagram.patches.creation
 
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
@@ -22,7 +23,9 @@ private val ON_VIEW_CREATED_PARAMS = listOf("Landroid/view/View;", "Landroid/os/
 // That value feeds the trim window width, the "30" label and the
 // "duration" field of music_note_create_info.
 private const val OLD_CAP_MS = 30_000
-private const val NEW_CAP_MS = 60_000
+
+// Reads the length chosen in Settings (default 60 s).
+private const val NOTE_MUSIC_DURATION = "Lcom/feurstagram/extension/NoteMusicDuration;"
 
 private val CONST_OPCODES = setOf(
     Opcode.CONST_4, Opcode.CONST_16, Opcode.CONST, Opcode.CONST_HIGH16,
@@ -31,7 +34,7 @@ private val CONST_OPCODES = setOf(
 @Suppress("unused")
 val noteMusicDurationPatch = bytecodePatch(
     name = "Note music 60-second clip",
-    description = "Extends the Notes music clip from 30 s to 60 s.",
+    description = "Notes music clip length: 60 s by default, 15 to 90 s in Settings.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
@@ -77,12 +80,13 @@ val noteMusicDurationPatch = bytecodePatch(
             throw PatchException("Notes music sheet: no $OLD_CAP_MS literal in onViewCreated")
 
         sites.forEach { instruction ->
+            val index = instruction.location.index
             val register = (instruction as OneRegisterInstruction).registerA
-            // const/16 only reaches 32767, 60000 needs the 32-bit form.
             method.replaceInstruction(
-                instruction.location.index,
-                "const v$register, 0x${NEW_CAP_MS.toString(16)}",
+                index,
+                "invoke-static { }, $NOTE_MUSIC_DURATION->capMs()I",
             )
+            method.addInstructions(index + 1, "move-result v$register")
         }
     }
 }

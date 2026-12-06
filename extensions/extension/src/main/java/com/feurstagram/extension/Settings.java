@@ -957,6 +957,36 @@ public final class Settings {
         addRow(context, group, "Thicker story progress bar", "thick_story_bar", StoryBar.isEnabled());
         addRow(context, group, "Skip build expired screen", "remove_build_expired", BuildExpiry.suppress());
         sealGroup(context, group);
+
+        LinearLayout noteMusic = addGroup(context, column);
+        buildNoteMusicOptions(context, noteMusic);
+        sealGroup(context, noteMusic);
+    }
+
+    private static void buildNoteMusicOptions(Context context, LinearLayout group) {
+        final List<RadioButton> marks = new ArrayList<>();
+        for (int seconds : NoteMusicDuration.SECONDS) {
+            String support = seconds > 60 ? "Not verified: Instagram may cut it" : null;
+            LinearLayout row = makeRow(context, group, "Notes music clip: " + seconds + " seconds", support);
+
+            RadioButton mark = new RadioButton(context);
+            mark.setClickable(false);
+            mark.setFocusable(false);
+            mark.setButtonTintList(buildStateList(PRIMARY, OUTLINE));
+            row.addView(mark);
+            marks.add(mark);
+
+            row.setOnClickListener(v -> {
+                NoteMusicDuration.setSeconds(seconds);
+                for (int i = 0; i < marks.size(); i++) {
+                    marks.get(i).setChecked(NoteMusicDuration.SECONDS[i] == seconds);
+                }
+            });
+        }
+        int current = NoteMusicDuration.seconds();
+        for (int i = 0; i < marks.size(); i++) {
+            marks.get(i).setChecked(NoteMusicDuration.SECONDS[i] == current);
+        }
     }
 
     private static String moreTweaksSummary() {
