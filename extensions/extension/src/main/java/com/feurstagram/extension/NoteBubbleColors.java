@@ -1,6 +1,10 @@
 package com.feurstagram.extension;
 
+import android.content.Context;
+
 import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -14,6 +18,11 @@ import java.util.Locale;
  * is posted with that exact first color, {@link #gradient} also writes the whole list of colors
  * into the request. EXPERIMENT: the request key is the field name the response model uses; that
  * the server accepts it as input is not verified.
+ *
+ * Every bubble and the viewer sheet already draw a gradient when the note's theme carries a
+ * color list, so {@link #themeGradient} fills that list in when a theme is built with a combined
+ * color's first color and no list of its own. A Settings choice turns that off, to see what the
+ * server itself delivers.
  */
 public final class NoteBubbleColors {
 
@@ -90,6 +99,47 @@ public final class NoteBubbleColors {
         } catch (Throwable ignored) {
             // The note is posted with its first color only.
         }
+    }
+
+    /**
+     * Called by the patch at the start of the NoteCustomTheme constructor with its background hex
+     * and its list of gradient hexes. Returns the list to store: the same list unless this is a
+     * combined color and the theme has no list of its own. Never throws.
+     */
+    @SuppressWarnings("rawtypes")
+    public static List themeGradient(String background, List stock) {
+        try {
+            if (stock != null && stock.size() >= 2) return stock;
+            if (!paintsHere()) return stock;
+            String[] hexes = comboHexes(background);
+            return hexes == null ? stock : Arrays.asList(hexes);
+        } catch (Throwable t) {
+            return stock;
+        }
+    }
+
+    static final String KEY_PAINT = "note_combo_paint";
+    private static final String SERVER_ONLY = "server";
+
+    /** True unless the user chose to see only what the server delivers. */
+    static boolean paintsHere() {
+        try {
+            return !SERVER_ONLY.equals(Config.getString(KEY_PAINT, ""));
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    static String paintLabel() {
+        return paintsHere() ? "Painted on this phone" : "Only what the server sends (test)";
+    }
+
+    static void pickPaint(Context context, Runnable changed) {
+        String[] labels = {"Painted on this phone", "Only what the server sends (test)"};
+        NoteMusicDialog.show(context, "Combined colors", labels, paintsHere() ? 0 : 1, which -> {
+            Config.putString(KEY_PAINT, which == 0 ? "" : SERVER_ONLY);
+            changed.run();
+        });
     }
 
     // --- Pure functions -----------------------------------------------------------------

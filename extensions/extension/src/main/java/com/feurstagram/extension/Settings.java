@@ -974,6 +974,10 @@ public final class Settings {
         LinearLayout colorRow = makeRow(context, group, "Notes text color", NoteStyleOverride.colorLabel());
         colorRow.setOnClickListener(v -> NoteStyleOverride.pickTextColor(context,
                 () -> setSupportText(colorRow, NoteStyleOverride.colorLabel())));
+
+        LinearLayout comboRow = makeRow(context, group, "Combined colors", NoteBubbleColors.paintLabel());
+        comboRow.setOnClickListener(v -> NoteBubbleColors.pickPaint(context,
+                () -> setSupportText(comboRow, NoteBubbleColors.paintLabel())));
     }
 
     /** The second line of a {@link #makeRow} row. */

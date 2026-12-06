@@ -40,6 +40,15 @@ private const val COLORS = "$EXTENSION_PACKAGE/NoteBubbleColors;"
 private const val THEME_STRINGS = 5
 private const val BACKGROUND_AT = 0
 
+// The NoteCustomTheme constructor has 12 reference parameters. Its background hex is the 6th and
+// its list of gradient hexes the 12th (p6 and p12, no locals). The tray bubble and the Compose
+// viewer sheet both draw a gradient when that list has two or more colors, so a combined color
+// is shown everywhere by filling the list in when the theme is built.
+private const val THEME_CTOR_PARAMS = 12
+private const val BACKGROUND_PARAM = 5 // zero based
+private const val GRADIENT_PARAM = 11
+private const val LIST = "Ljava/util/List;"
+
 private fun Instruction.string(): String? =
     ((this as? ReferenceInstruction)?.reference as? StringReference)?.string
 
@@ -50,8 +59,9 @@ private fun Instruction.isPut(): Boolean =
 val noteComboColorPatch = bytecodePatch(
     name = "Note combined colors",
     description = "Bubble Editor page 7: six combined colors (Sunset, Aurora, Rainbow, Berry, " +
-        "Ocean, Candy). EXPERIMENT: sends the color list in the post request under a field name " +
-        "that is not verified as input. If a post with one fails, pick a solid color.",
+        "Ocean, Candy), drawn as a gradient in the tray and the viewer sheet. EXPERIMENT: also " +
+        "sends the color list in the post request under a field name that is not verified as " +
+        "input. If a post with one fails, pick a solid color.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
@@ -139,11 +149,37 @@ val noteComboColorPatch = bytecodePatch(
 
         // 4. Right after the put: spec into the dead key register, then the extension call. It
         // writes the list only when the hex just sent is the first color of a combined color.
+        // 5. The theme constructor: fill the gradient list for a combined color.
+        val constructors = mutableClassDefBy(NOTE_CUSTOM_THEME).methods.filter {
+            it.name == "<init>" && it.parameterTypes.size == THEME_CTOR_PARAMS &&
+                it.parameterTypes.all { type -> type.toString().startsWith("L") }
+        }
+        if (constructors.size != 1) {
+            throw PatchException("Note colors: expected 1 NoteCustomTheme constructor with $THEME_CTOR_PARAMS reference parameters, found ${constructors.size}")
+        }
+        val constructor = constructors.single()
+        val types = constructor.parameterTypes.map { it.toString() }
+        if (types[BACKGROUND_PARAM] != STRING || types[GRADIENT_PARAM] != LIST) {
+            throw PatchException("Note colors: constructor parameters are not (… String at ${BACKGROUND_PARAM + 1} … List at ${GRADIENT_PARAM + 1}): $types")
+        }
+        if (constructor.implementation?.registerCount != THEME_CTOR_PARAMS + 1) {
+            throw PatchException("Note colors: the constructor has locals, p6 and p12 are not v6 and v12")
+        }
+
         method.addInstructions(
             putAt + 1,
             """
                 const-string v$key, "$spec"
                 invoke-static { v$builder, v$value, v$key }, $COLORS->gradient($OBJECT$STRING$STRING)V
+            """,
+        )
+
+        // p6 is the background hex and p12 the list; the call returns the list to store.
+        constructor.addInstructions(
+            0,
+            """
+                invoke-static { p6, p12 }, $COLORS->themeGradient($STRING$LIST)$LIST
+                move-result-object p12
             """,
         )
     }

@@ -5,28 +5,20 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.view.ViewGroup;
 
-import java.lang.reflect.Method;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.WeakHashMap;
 
 /**
- * Draws a combined color on a bubble. A combined color is posted as its first color (see
- * {@link NoteBubbleColors}), so when a bubble view is given exactly that color it is repainted
- * with the whole list as a top to bottom gradient.
+ * Draws a combined color on the creation screen's preview bubble. A combined color is posted as
+ * its first color (see {@link NoteBubbleColors}), so when the preview is given exactly that color
+ * its body card gets the whole list as a top to bottom gradient, and its first background is put
+ * back when another color arrives.
  *
- * The tray bubble has its own gradient method, which the app uses for server gradients and which
- * it also undoes when the bubble is bound to another note. The creation screen's preview bubble
- * has none, so its body card gets a gradient drawable here and its first background is put back
- * when another color arrives.
- *
- * Only a phone running this patch paints this from the first color. If the server keeps the
- * color list that the patch sends with the post, the app paints it itself on every phone.
+ * Tray bubbles and the viewer sheet need nothing here: the app draws a gradient from the note's
+ * theme, which {@link NoteBubbleColors#themeGradient} fills in.
  */
 public final class NoteBubbleCombo {
 
-    private static final String TRAY_BUBBLE = "NoteBubbleView";
     private static final String CARD = "CardView";
 
     private static final WeakHashMap<View, Runnable> PENDING = new WeakHashMap<>();
@@ -61,14 +53,7 @@ public final class NoteBubbleCombo {
         }
     }
 
-    private static void paint(View view, int[] colors) throws Exception {
-        if (view.getClass().getSimpleName().equals(TRAY_BUBBLE)) {
-            List<Integer> list = new ArrayList<>(colors.length);
-            for (int c : colors) list.add(c);
-            Method method = view.getClass().getMethod("setGradientBackground", List.class);
-            method.invoke(view, list);
-            return;
-        }
+    private static void paint(View view, int[] colors) {
         View card = bodyCard(view);
         if (card == null) return;
         if (!ORIGINAL.containsKey(card)) ORIGINAL.put(card, card.getBackground());
@@ -78,7 +63,6 @@ public final class NoteBubbleCombo {
     }
 
     private static void restore(View view) {
-        if (view.getClass().getSimpleName().equals(TRAY_BUBBLE)) return; // the app undoes its own
         View card = bodyCard(view);
         if (card == null || !ORIGINAL.containsKey(card)) return;
         card.setBackground(ORIGINAL.remove(card));

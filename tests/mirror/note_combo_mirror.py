@@ -143,6 +143,17 @@ def main(dex_dir):
               and returns(m.get_descriptor()) == "V"]
     if not check("one string add method", len(adders) == 1, [m.get_name() for m in adders]):
         return
+    _, theme = find_class(dex_dir, THEME)
+    if not check("NoteCustomTheme found", theme is not None):
+        return
+    ctors = [m for m in theme.get_methods() if m.get_name() == "<init>"
+             and len(params(m.get_descriptor())) == 12 and all(p.startswith("L") for p in params(m.get_descriptor()))]
+    if check("one 12-reference constructor", len(ctors) == 1, len(ctors)):
+        ptypes = params(ctors[0].get_descriptor())
+        code = ctors[0].get_code()
+        check("p6 is the background String and p12 the List", ptypes[5] == STRING and ptypes[11] == "Ljava/util/List;",
+              (ptypes[5], ptypes[11]))
+        check("no locals (p6 = v6, p12 = v12)", code.get_registers_size() == 13, code.get_registers_size())
     print("spec: %s|%s|background_color_gradient_hexes (builder %s, list %s)"
           % (openers[0].get_name(), adders[0].get_name(), builder_type, list_type))
     print("insert after 0x%04x: const-string v%d, spec; invoke-static {v%d, v%d, v%d}"
