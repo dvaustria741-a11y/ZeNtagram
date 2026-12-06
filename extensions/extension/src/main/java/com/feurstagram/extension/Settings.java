@@ -737,6 +737,10 @@ public final class Settings {
         addSectionRow(context, app, "user_unfollow", "Not following back", FollowLists.summary(),
                 () -> pages.open("Not following back", "People you follow who do not follow you back.",
                         FollowLists::build));
+        addSectionRow(context, app, "star", "Has you in Close Friends", CloseFriendsOf.summary(),
+                () -> pages.open("Has you in Close Friends",
+                        "Accounts whose Close Friends Notes or Stories reached you.",
+                        CloseFriendsOf::build));
         addSectionRow(context, app, "shield", "Privacy", privacySummary(),
                 () -> pages.open("Privacy", "What Instagram learns about how you use it.",
                         Settings::buildPrivacy));
