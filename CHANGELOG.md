@@ -99,7 +99,17 @@ All notable changes to Feurstagram should be documented in this file.
   text file in Downloads, to find where other people's instants carry their full-size file. It also
   describes the structure of the notes in Instagram's local notes database (`NotesDbProbe`).
 
+### Removed
+
+- **Official account card.** The first-launch card asking to follow @feurstagram_off is gone, with its
+  stored flags. The Quoicouview card and "What's new" now follow the launch directly.
+
 ### Fixed
+
+- **Notes creation screen closing could crash the app.** The font and text color buttons removed
+  themselves from their parent while that parent was detaching its own children. They now leave with
+  the screen and only unhook their layout listener. Cause found by reading the code, not from a crash
+  log; not run yet.
 
 - **Fetch lists automatically** no longer stays on "Fetching…" after it fails, and the page
   rebuilds itself when a fetch ends. When no session was captured, the page now shows what the

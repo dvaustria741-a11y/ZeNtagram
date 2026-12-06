@@ -23,8 +23,7 @@ import java.io.InputStream;
 
 /**
  * A one-time card presenting Quoicouview mode, with a screenshot of it, shown
- * after the update that brings it: between the "follow the official account"
- * card and "What's new". "Turn it on" switches the mode on and restarts the app
+ * after the update that brings it, before "What's new". "Turn it on" switches the mode on and restarts the app
  * the way the settings' Done does; anything else leaves it off, and the switch
  * stays first in the settings.
  *

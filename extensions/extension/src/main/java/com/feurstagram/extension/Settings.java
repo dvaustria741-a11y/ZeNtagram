@@ -133,10 +133,8 @@ public final class Settings {
         ProfileSettingsButton.install(tabBar);
         Hiders.installAll(tabBar);
         Context activity = getActivityContext(tabBar);
-        // The follow card comes first after a fresh install, then the card
-        // presenting Quoicouview mode; "What's new" waits until both are dismissed.
-        FollowPrompt.maybeShow(activity, () ->
-                QuoicouviewIntro.maybeShow(activity, () -> UpdateChecker.checkWhatsNew(activity)));
+        // The card presenting Quoicouview mode comes first; "What's new" waits until it is dismissed.
+        QuoicouviewIntro.maybeShow(activity, () -> UpdateChecker.checkWhatsNew(activity));
         UpdateChecker.check(activity);
     }
 
