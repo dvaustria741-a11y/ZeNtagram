@@ -10,6 +10,7 @@ import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.util.smali.ExternalLabel
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
@@ -49,6 +50,12 @@ private const val OLD_CAP_MS = 30_000
 // Only the sheets that have a real picker contain them. It returns false for Notes.
 private const val PICKER_MAX = "max_duration_seconds"
 private const val PICKER_CURRENT = "current_duration_seconds"
+
+// The circle is a Compose button whose "enabled" flag comes from a ()Z query on the delegate.
+// The query is read twice in the controller's show method, which carries this string. For the
+// Notes case the delegate answers false, so the circle is dimmed and ignores taps and the
+// duration-button handler above is never reached.
+private const val CONTROLLER_SHOWING = "should not be null while controller is showing"
 
 private const val OBJECT = "Ljava/lang/Object;"
 private const val STRING = "Ljava/lang/String;"
@@ -132,6 +139,47 @@ private fun constBefore(insns: List<Instruction>, index: Int, register: Int): In
         }
     }
     throw PatchException("Notes music sheet: delegate case constant not found")
+}
+
+
+/**
+ * The name of the delegate's "duration button enabled" query. In the controller's show method
+ * the delegate's ()Z queries come in a fixed order: one whose result is dropped, then this one.
+ * It must be read at least twice in that method.
+ */
+private fun findEnableQuery(controller: ClassDef, controllerType: String, delegateInterfaces: List<String>): String {
+    val shows = controller.methods.filter { m ->
+        m.parameterTypes.map { it.toString() } == listOf(controllerType, "Ljava/lang/Integer;", "I", "Z") &&
+            m.implementation?.instructions?.toList()?.hasString(CONTROLLER_SHOWING) == true
+    }
+    if (shows.size != 1) throw PatchException("Notes music sheet: expected 1 controller show method, found ${shows.size}")
+    val insns = shows.single().implementation!!.instructions.toList()
+    val calls = insns.withIndex().filter { (_, insn) ->
+        val ref = insn.method()
+        (insn.opcode == Opcode.INVOKE_INTERFACE || insn.opcode == Opcode.INVOKE_INTERFACE_RANGE) &&
+            ref != null && ref.definingClass in delegateInterfaces &&
+            ref.parameterTypes.isEmpty() && ref.returnType == "Z"
+    }
+    if (calls.size < 3) throw PatchException("Notes music sheet: show method has ${calls.size} delegate ()Z queries, need 3")
+    if (insns[calls[0].index + 1].opcode == Opcode.MOVE_RESULT)
+        throw PatchException("Notes music sheet: first delegate query in the show method is not the unused one")
+    val enable = calls[1].value.method()!!
+    val reads = calls.count { it.value.method() == enable }
+    if (reads < 2) throw PatchException("Notes music sheet: enable query ${enable.name} is read $reads time(s), need 2")
+    return enable.name
+}
+
+/** Index of the `const/4 vX, 0` of the `const/4 vX, 0; return vX` that ends a case switch. */
+private fun defaultReturnIndex(insns: List<Instruction>, what: String): Int {
+    if (insns.firstOrNull()?.opcode != Opcode.IGET)
+        throw PatchException("$what: expected a case switch that starts with an int field read")
+    val ret = insns.indexOfFirst { it.opcode == Opcode.RETURN }
+    if (ret < 1) throw PatchException("$what: no return found")
+    val const = insns[ret - 1]
+    if (const.opcode != Opcode.CONST_4 || const.literal() != 0 ||
+        (const as OneRegisterInstruction).registerA != (insns[ret] as OneRegisterInstruction).registerA
+    ) throw PatchException("$what: default is not 'const/4 vX, 0; return vX'")
+    return ret - 1
 }
 
 @Suppress("unused")
@@ -272,6 +320,25 @@ val noteMusicDurationPatch = bytecodePatch(
         if (impl.registerCount < 3) throw PatchException("Notes music sheet: duration handler has no free register")
         if (site.lengthRegister > 15) throw PatchException("Notes music sheet: length register v${site.lengthRegister} is out of reach")
 
+        // The enable query: resolved and shape-checked now, edited in 4c.
+        val enableName = findEnableQuery(
+            classDefBy(editorType), editorType, delegateClass.interfaces.map { it.toString() },
+        )
+        val enableQueries = delegateClass.methods.filter {
+            it.name == enableName && it.returnType == "Z" && it.parameterTypes.isEmpty()
+        }
+        if (enableQueries.size != 1)
+            throw PatchException("Notes music sheet: expected 1 delegate method $enableName()Z, found ${enableQueries.size}")
+        val enableQuery = enableQueries.single()
+        val enableInsns = enableQuery.instructions.toList()
+        val enableAt = defaultReturnIndex(enableInsns, "Notes music sheet: enable query")
+        if (enableInsns.first().field()?.name != caseField)
+            throw PatchException("Notes music sheet: enable query does not switch on $caseField")
+        val enableSwitch = (enableInsns.first() as OneRegisterInstruction).registerA
+        val enableScratch = (enableInsns[enableAt] as OneRegisterInstruction).registerA
+        if (enableSwitch == enableScratch || maxOf(enableSwitch, enableScratch) > 15)
+            throw PatchException("Notes music sheet: enable query registers v$enableSwitch/v$enableScratch unusable")
+
         // 4. Edit. Later index first so the earlier one stays valid.
         // 4a. Always write min(choice, length) into the duration.
         method.replaceInstruction(
@@ -303,6 +370,18 @@ val noteMusicDurationPatch = bytecodePatch(
                 return v0
             """,
             ExternalLabel("stock", durationClick.getInstruction(0)),
+        )
+
+        // 4c. Enable the circle for Notes. Other sheets keep their own answer.
+        enableQuery.addInstructionsWithLabels(
+            enableAt,
+            """
+                const/16 v$enableScratch, $delegateCase
+                if-ne v$enableSwitch, v$enableScratch, :other
+                const/4 v$enableScratch, 1
+                return v$enableScratch
+            """,
+            ExternalLabel("other", enableQuery.getInstruction(enableAt)),
         )
     }
 }
