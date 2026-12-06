@@ -13,8 +13,10 @@ import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.feurstagram.patches.quoicouview.params
 import com.feurstagram.patches.shared.Constants.COMPATIBILITY_INSTAGRAM
 
-// Strings that anchor us to the note-music picker class.
-// At least one must appear in any method of the target class.
+// String anchors present up to Instagram ~455. From 456 these strings moved to
+// shared string-table helpers (static String A00(int) switches), so a
+// StringReference scan misses them. Keep the fingerprints for older builds;
+// Strategy C (classDefForEach) handles 456+.
 private val ANCHOR_STRINGS = setOf(
     "note_music_selection",
     "new_song",
@@ -22,7 +24,7 @@ private val ANCHOR_STRINGS = setOf(
     "song_note",
 )
 
-// Strategy A (pre-v457): string AND 30/30_000 literal in the same method.
+// Strategy A: string AND 30/30_000 literal in the same method (pre-456).
 private object NewSongSheetFingerprint : Fingerprint(
     custom = { method, _ ->
         val insns = method.implementation?.instructions?.toList().orEmpty()
@@ -36,8 +38,7 @@ private object NewSongSheetFingerprint : Fingerprint(
     },
 )
 
-// Strategy B (v457+): string anchor in any method → then search ALL methods
-// of that class for the 30/30_000 literal (they may have been split out).
+// Strategy B: string anchor anywhere in the class (intermediate builds).
 private object NoteMusicClassFingerprint : Fingerprint(
     custom = { method, _ ->
         method.implementation?.instructions?.any {
@@ -70,23 +71,51 @@ val noteMusicDurationPatch = bytecodePatch(
         data class Target(val classType: String, val methodName: String, val params: List<String>)
 
         val targets = buildList {
-            // Strategy A: exact same-method match (works on older Instagram builds).
+            // Strategy A: exact same-method string+literal match (pre-456).
             runCatching {
                 val fp = NewSongSheetFingerprint
                 add(Target(fp.classDef.type, fp.method.name, fp.method.params))
             }
 
-            // Strategy B: class-level scan — string in any method of the class,
-            // literal hunt across ALL methods of that class (v457+).
+            // Strategy B: class-level string anchor; literal in any method of that class.
             runCatching {
                 val classDef = NoteMusicClassFingerprint.classDef
                 classDef.methods
                     .filter { method ->
                         method.implementation?.instructions?.any { insn ->
-                            insn is NarrowLiteralInstruction && isCap(insn.narrowLiteral)
+                            (insn as? NarrowLiteralInstruction)?.narrowLiteral
+                                ?.let { v -> v == 30 || v == 30_000 } == true
                         } == true
                     }
                     .forEach { add(Target(classDef.type, it.name, it.params)) }
+            }
+
+            // Strategy C (v456+): string anchors moved to shared string tables,
+            // so string-reference scans return nothing. Fall back to scanning every
+            // com.instagram.* class for methods that hold the 30 000 ms cap literal
+            // in a moderate-sized method (not a tiny util, not a huge render loop).
+            if (isEmpty()) {
+                classDefForEach { cls ->
+                    // Restrict to Instagram's own code; skip third-party and extension classes.
+                    val type = cls.type
+                    if (!type.startsWith("Lcom/instagram/") &&
+                        !type.startsWith("Lcom/instagram_camera/")) return@classDefForEach
+
+                    cls.methods.forEach methods@{ method ->
+                        val insns = method.implementation?.instructions?.toList()
+                            ?: return@methods
+                        // 4..100 instructions: excludes trivial stubs and large unrelated methods.
+                        if (insns.size < 4 || insns.size > 100) return@methods
+
+                        // The millisecond cap (30 000) is the most distinctive literal.
+                        val hasMillisCap = insns.any { insn ->
+                            (insn as? NarrowLiteralInstruction)?.narrowLiteral == 30_000
+                        }
+                        if (!hasMillisCap) return@methods
+
+                        add(Target(type, method.name, method.params))
+                    }
+                }
             }
         }.distinctBy { it.classType + it.methodName + it.params }
 
@@ -117,6 +146,9 @@ val noteMusicDurationPatch = bytecodePatch(
         }
 
         if (replacements == 0)
-            throw PatchException("No 30-second cap literal found in note-music class")
+            throw PatchException(
+                "No 30-second cap literal found — targets found: ${targets.size}, " +
+                "types: ${targets.map { it.classType }.distinct().take(5)}"
+            )
     }
 }
