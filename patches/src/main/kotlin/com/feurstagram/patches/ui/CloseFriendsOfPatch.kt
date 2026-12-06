@@ -40,13 +40,17 @@ import com.feurstagram.patches.shared.reelGetterNames
 //
 // The extension class has six stand-ins that answer null as built. Their bodies are written here.
 //
-// The list is shown on the note viewer sheet, not in Settings: NoteBubbleView.onAttachedToWindow
-// (a framework override, so its name is not obfuscated) hands each bubble to CloseFriendsButton,
-// which finds the sheet at runtime and puts a View button next to the account's name.
+// The list is shown on the note viewer sheet, not in Settings. That sheet is a Compose screen: the
+// NotesImmersiveViewerFragment's onCreateView returns a ComposeView built with the key
+// "notes_immersive_viewer", so it holds no NoteBubbleView and no Android text views. The hook hands
+// that ComposeView to CloseFriendsButton.onViewer, which adds a View button beside it. The older
+// NoteBubbleView.onAttachedToWindow hook stays for any sheet that is built from views.
 private const val PATCH = "Has you in Close Friends"
 private const val CLOSE_FRIENDS_OF = "$EXTENSION_PACKAGE/CloseFriendsOf;"
 private const val CLOSE_FRIENDS_BUTTON = "$EXTENSION_PACKAGE/CloseFriendsButton;"
 private const val NOTE_BUBBLE_VIEW = "Lcom/instagram/direct/inbox/notes/ui/NoteBubbleView;"
+private const val VIEWER_KEY = "notes_immersive_viewer"
+private const val COMPOSE_VIEW = "Landroidx/compose/ui/platform/ComposeView;"
 
 private const val NOTE_AUDIENCE = "Lcom/instagram/direct/inbox/notes/models/domain/NoteAudience;"
 private const val STRING = "Ljava/lang/String;"
@@ -72,7 +76,7 @@ private fun Instruction.methodRef(): MethodReference? =
 @Suppress("unused")
 val closeFriendsOfPatch = bytecodePatch(
     name = PATCH,
-    description = "Adds a View button next to the account's name on the note viewer sheet. It opens the " +
+    description = "Adds a View button to the note viewer sheet. It opens the " +
         "accounts whose Close Friends Notes or Stories reached you, which only happens when they have " +
         "you on their list. Local only: it reads what Instagram sends you and changes nothing other " +
         "people see. It is incomplete by nature, and it has no source for Instants or Posts on this build.",
@@ -163,6 +167,49 @@ val closeFriendsOfPatch = bytecodePatch(
             parameters = emptyList(),
         ).method
 
+        // 4b. The immersive viewer fragment: the one onCreateView that builds the ComposeView from
+        // VIEWER_KEY, and the one return of that view.
+        val viewerOwners = mutableListOf<String>()
+        classDefForEach { cls ->
+            for (method in cls.methods) {
+                if (method.name != "onCreateView") continue
+                val strings = method.implementation?.instructions?.mapNotNull { it.string() }?.toSet()
+                    ?: continue
+                if (VIEWER_KEY in strings) viewerOwners += cls.type
+            }
+        }
+        if (viewerOwners.size != 1) {
+            throw PatchException("$PATCH: expected 1 onCreateView with \"$VIEWER_KEY\", found ${viewerOwners.size}: ${viewerOwners.take(5)}")
+        }
+        val viewerMethod = mutableClassDefBy(viewerOwners.single()).methods.singleOrNull { method ->
+            method.name == "onCreateView" &&
+                method.implementation?.instructions?.mapNotNull { it.string() }?.contains(VIEWER_KEY) == true
+        } ?: throw PatchException("$PATCH: the viewer class has no single onCreateView with \"$VIEWER_KEY\"")
+        val viewerInsns = viewerMethod.instructions.toList()
+        val keyAt = viewerInsns.indices.filter { viewerInsns[it].string() == VIEWER_KEY }
+        if (keyAt.size != 1) throw PatchException("$PATCH: expected 1 \"$VIEWER_KEY\" in onCreateView, found ${keyAt.size}")
+        val builtAt = (keyAt.single() + 1 until viewerInsns.size).firstOrNull {
+            viewerInsns[it].methodRef()?.returnType == COMPOSE_VIEW
+        } ?: throw PatchException("$PATCH: onCreateView does not build a ComposeView after \"$VIEWER_KEY\"")
+        val stored = viewerInsns.getOrNull(builtAt + 1)
+        if (stored == null || stored.opcode != Opcode.MOVE_RESULT_OBJECT) {
+            throw PatchException("$PATCH: the ComposeView is not stored right after it is built")
+        }
+        val viewerRegister = (stored as OneRegisterInstruction).registerA
+        if (viewerRegister > 15) throw PatchException("$PATCH: viewer register v$viewerRegister is out of reach")
+        val viewerReturns = (builtAt + 2 until viewerInsns.size).filter {
+            viewerInsns[it].opcode == Opcode.RETURN_OBJECT &&
+                (viewerInsns[it] as OneRegisterInstruction).registerA == viewerRegister
+        }
+        if (viewerReturns.size != 1) {
+            throw PatchException("$PATCH: expected 1 return of the ComposeView, found ${viewerReturns.size}")
+        }
+        val viewerReturnAt = viewerReturns.single()
+        val overwritten = viewerInsns.subList(builtAt + 2, viewerReturnAt).any {
+            it is OneRegisterInstruction && it.registerA == viewerRegister
+        }
+        if (overwritten) throw PatchException("$PATCH: v$viewerRegister is overwritten before the viewer returns it")
+
         // 5. Edits, only after every lookup above succeeded.
         rewriteStub(
             "noteAudience",
@@ -231,6 +278,12 @@ val closeFriendsOfPatch = bytecodePatch(
 
         // p0 is the bubble. The call never throws.
         bubbleAttach.addInstructions(0, "invoke-static { p0 }, $CLOSE_FRIENDS_BUTTON->onBubble(Landroid/view/View;)V")
+
+        // The ComposeView of the note viewer sheet. The call never throws.
+        viewerMethod.addInstructions(
+            viewerReturnAt,
+            "invoke-static { v$viewerRegister }, $CLOSE_FRIENDS_BUTTON->onViewer(Landroid/view/View;)V",
+        )
     }
 }
 

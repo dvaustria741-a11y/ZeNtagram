@@ -26,7 +26,13 @@ import java.util.WeakHashMap;
  * when the account named in the sheet is in the list and grey when it is not (or not found), so a
  * grey button on a note with the green star means that account was never recorded.
  *
- * <p>The patch calls {@link #onBubble} from NoteBubbleView.onAttachedToWindow. A bubble is the
+ * <p>The note viewer sheet on this build is a Compose screen, so it has no bubble view and no text
+ * views to read: the patch calls {@link #onViewer} with its ComposeView, and the button is added to
+ * the ComposeView's parent at the top right of it (no account name is available there, so it is
+ * always green and only opens the list). The position is a guess from one screenshot, not read from
+ * the layout.
+ *
+ * <p>The patch also calls {@link #onBubble} from NoteBubbleView.onAttachedToWindow. A bubble is the
  * viewer sheet's when its nearest ancestor holding a heart emitter or a "Reply to" field holds
  * exactly one bubble: the Notes tray has many bubbles and neither. These are guesses about the
  * layout, not facts read from it: if no button shows on the sheet, this detection failed. Main
@@ -46,7 +52,13 @@ public final class CloseFriendsButton {
     private static final int GREEN = 0xFF2ECC71;
     private static final int GREY = 0xFF8E8E93;
 
+    private static final String VIEWER_TAG = "feurstagram_close_friends_view_sheet";
+    private static final int VIEWER_SHEET_MAX_PERCENT = 85;
+    private static final int VIEWER_SHEET_TOP_DP = 8;
+    private static final int VIEWER_FULL_TOP_DP = 56;
+
     private static final Map<View, State> STATES = new WeakHashMap<>();
+    private static final Map<View, ViewerState> VIEWERS = new WeakHashMap<>();
 
     private CloseFriendsButton() {}
 
@@ -61,6 +73,117 @@ public final class CloseFriendsButton {
         State(View bubble) {
             this.bubble = bubble;
         }
+    }
+
+    private static final class ViewerState {
+        final View viewer;
+        ViewGroup host;
+        TextView button;
+        ViewTreeObserver.OnGlobalLayoutListener listener;
+
+        ViewerState(View viewer) {
+            this.viewer = viewer;
+        }
+    }
+
+    /** Called with the ComposeView of the note viewer sheet when it is created. Never throws. */
+    public static void onViewer(View viewer) {
+        try {
+            if (viewer == null) return;
+            viewer.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override
+                public void onViewAttachedToWindow(View v) {
+                    v.post(() -> installViewer(v));
+                }
+
+                @Override
+                public void onViewDetachedFromWindow(View v) {
+                    releaseViewer(v);
+                }
+            });
+            if (viewer.isAttachedToWindow()) viewer.post(() -> installViewer(viewer));
+        } catch (Throwable ignored) {
+            // The sheet works the same without the button.
+        }
+    }
+
+    private static void installViewer(View viewer) {
+        try {
+            if (!viewer.isAttachedToWindow() || VIEWERS.containsKey(viewer)) return;
+            ViewGroup host = hostFor(viewer);
+            if (host == null) return;
+            ViewerState state = new ViewerState(viewer);
+            state.host = host;
+            for (int i = 0; i < host.getChildCount(); i++) {
+                View child = host.getChildAt(i);
+                if (VIEWER_TAG.equals(child.getTag()) && child instanceof TextView) {
+                    state.button = (TextView) child;
+                }
+            }
+            VIEWERS.put(viewer, state);
+            state.listener = () -> refreshViewer(state);
+            host.getViewTreeObserver().addOnGlobalLayoutListener(state.listener);
+            refreshViewer(state);
+        } catch (Throwable ignored) {
+            // Leave the sheet alone.
+        }
+    }
+
+    private static void releaseViewer(View viewer) {
+        try {
+            ViewerState state = VIEWERS.remove(viewer);
+            if (state == null) return;
+            ViewTreeObserver observer = state.host.getViewTreeObserver();
+            if (state.listener != null && observer.isAlive()) {
+                observer.removeOnGlobalLayoutListener(state.listener);
+            }
+            // Hidden, not removed: this runs inside the host's own detach loop.
+            if (state.button != null) state.button.setVisibility(View.GONE);
+        } catch (Throwable ignored) {
+            // The sheet is going away.
+        }
+    }
+
+    private static void refreshViewer(ViewerState state) {
+        try {
+            View viewer = state.viewer;
+            if (!viewer.isShown() || viewer.getWidth() == 0 || viewer.getHeight() == 0) {
+                if (state.button != null) state.button.setVisibility(View.GONE);
+                return;
+            }
+            Context context = viewer.getContext();
+            if (state.button == null || state.button.getParent() != state.host) {
+                state.button = makeButton(context);
+                state.button.setTag(VIEWER_TAG);
+                state.button.setId(View.generateViewId());
+                state.host.addView(state.button, new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, dp(context, HEIGHT_DP)));
+            }
+            state.button.setVisibility(View.VISIBLE);
+            paint(state.button, context, true);
+            placeViewer(state.host, viewer, state.button, context);
+        } catch (Throwable ignored) {
+            // Keep the last state.
+        }
+    }
+
+    /**
+     * Top right of the ComposeView. When it is about the size of the sheet its top is the sheet's
+     * top, so the button sits in the handle row; when it fills the host the sheet's top is unknown,
+     * so the button sits below the status bar instead. Both offsets are untuned.
+     */
+    private static void placeViewer(ViewGroup host, View viewer, TextView button, Context context) {
+        int[] v = new int[2];
+        int[] o = new int[2];
+        viewer.getLocationInWindow(v);
+        host.getLocationInWindow(o);
+        boolean sheetSized = viewer.getHeight() * 100 <= host.getHeight() * VIEWER_SHEET_MAX_PERCENT;
+        int width = button.getWidth() > 0 ? button.getWidth() : dp(context, 52);
+        int left = CloseFriendsNames.alignRight(v[0] - o[0] + viewer.getWidth(), width, host.getWidth(),
+                dp(context, MARGIN_DP));
+        int top = v[1] - o[1] + dp(context, sheetSized ? VIEWER_SHEET_TOP_DP : VIEWER_FULL_TOP_DP);
+        button.setTranslationX(left - button.getLeft());
+        button.setTranslationY(top - button.getTop());
     }
 
     /** Called with every NoteBubbleView that attaches to a window. Never throws. */

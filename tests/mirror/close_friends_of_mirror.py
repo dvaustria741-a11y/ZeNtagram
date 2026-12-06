@@ -93,7 +93,9 @@ class Ins:
         return None
 
 
-PROBE_STRINGS = NOTE_PARSER_KEYS | {"reel_type", "seen_ranked_position", "latest_reel_media", "media_count"}
+VIEWER_KEY = "notes_immersive_viewer"
+COMPOSE_VIEW = "Landroidx/compose/ui/platform/ComposeView;"
+PROBE_STRINGS = NOTE_PARSER_KEYS | {"reel_type", "seen_ranked_position", "latest_reel_media", "media_count", VIEWER_KEY}
 
 
 class Dexes:
@@ -321,6 +323,34 @@ def main(folder):
               "NoteBubbleView simple name is intact (CloseFriendsButton matches it at runtime)")
     check(dexes.class_by(HEART_EMITTER) is not None,
           "IconEmitterView is defined exactly once (CloseFriendsButton matches its simple name)")
+
+    # 8. The Compose note viewer sheet: the one onCreateView that builds a ComposeView from VIEWER_KEY,
+    # stores it right after, and returns that register once, unmodified (CloseFriendsOfPatch step 4b).
+    viewers = []
+    for _, cls in dexes.classes({VIEWER_KEY}):
+        for m in cls.get_methods():
+            if m.get_name() == "onCreateView" and VIEWER_KEY in method_strings(m):
+                viewers.append((cls, m))
+    if check(len(viewers) == 1, "viewer onCreateView with the key: exactly 1 match",
+             ", ".join(c.get_name() for c, _ in viewers) or "none"):
+        insns = instructions(viewers[0][1])
+        key_at = [i for i, x in enumerate(insns) if x.string() == VIEWER_KEY]
+        check(len(key_at) == 1, "viewer key appears once", str(key_at))
+        built = next((i for i in range(key_at[0] + 1, len(insns))
+                      if insns[i].method() and insns[i].method()["ret"] == COMPOSE_VIEW), None) if key_at else None
+        if check(built is not None, "a ComposeView is built after the key"):
+            stored = insns[built + 1]
+            check(stored.op == "move-result-object", "the ComposeView is stored right after", stored.op)
+            reg = re.match(r"v(\d+)", stored.out)
+            reg = int(reg.group(1)) if reg else -1
+            check(0 <= reg <= 15, "viewer register is reachable", f"v{reg}")
+            returns = [i for i in range(built + 2, len(insns))
+                       if insns[i].op == "return-object" and re.match(rf"v{reg}$", insns[i].out.strip())]
+            check(len(returns) == 1, "exactly one return of the ComposeView", str(returns))
+            between = insns[built + 2:returns[0]] if returns else []
+            clobbered = [x.op + " " + x.out for x in between if re.match(rf"v{reg}[,\s]", x.out + " ")
+                         and not x.op.startswith("invoke-")]
+            check(not clobbered, "the register is not overwritten before the return", str(clobbered))
 
     finish()
 
