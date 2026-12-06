@@ -8,7 +8,7 @@ import java.util.Locale;
  *
  * The editor flattens its swatch pages into one list and cuts it into pages of 6, so the new
  * colors go after the last stock swatch: page 6 holds six solid colors, page 7 holds six
- * combined colors.
+ * combined colors and page 8 holds the moving color ({@link NoteMovingColor}).
  *
  * A swatch is a single ARGB int, so a combined color is shown as its first color. When a note
  * is posted with that exact first color, {@link #gradient} also writes the whole list of colors
@@ -44,11 +44,11 @@ public final class NoteBubbleColors {
     }
 
     /**
-     * The stock last page of 6 swatches, then the 6 solid and the 6 combined ones. Called in
+     * The stock last page of 6 swatches, then the 6 solid, the 6 combined and the moving one. Called in
      * place of the page's array build.
      */
     public static Integer[] withExtraColors(Integer a, Integer b, Integer c, Integer d, Integer e, Integer f) {
-        Integer[] out = new Integer[6 + EXTRA.length + COMBOS.length];
+        Integer[] out = new Integer[6 + EXTRA.length + COMBOS.length + 1];
         out[0] = a;
         out[1] = b;
         out[2] = c;
@@ -61,6 +61,7 @@ public final class NoteBubbleColors {
         for (int i = 0; i < COMBOS.length; i++) {
             out[6 + EXTRA.length + i] = COMBOS[i][0];
         }
+        out[6 + EXTRA.length + COMBOS.length] = NoteMovingColor.SWATCH;
         return out;
     }
 
