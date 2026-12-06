@@ -413,7 +413,9 @@ public final class Hiders {
                 searchRoot = scopeView;
             }
             // Nav icons go through Config, which knows the ones a mode forces.
+            // block_* surfaces use the default the settings page shows, not this hider's own.
             boolean pref = key.startsWith("nav_show_") ? Config.isNavTabShown(key)
+                    : key.startsWith("block_") ? Config.storedBlocked(key)
                     : Config.getBlocked(key, defaultValue);
             boolean hidden = invert ? !pref : pref; // invert: pref true = shown
             int visibility = hidden ? View.GONE : View.VISIBLE;
