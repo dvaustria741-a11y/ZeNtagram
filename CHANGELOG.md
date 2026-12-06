@@ -112,6 +112,11 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Fixed
 
+- **Notes creation screen crashed a moment after opening.** Instagram clones a ConstraintSet from the
+  screen's ConstraintLayout, which throws when a child has no id, and the font and text color buttons
+  had none. They and the Close Friends View button now get an id. The cause is from a crash trace
+  (`All children of ConstraintLayout must have ids to use ConstraintSet`); the fix is not run yet.
+
 - **Notes creation screen closing could crash the app.** The font and text color buttons removed
   themselves from their parent while that parent was detaching its own children. They now leave with
   the screen and only unhook their layout listener. Cause found by reading the code, not from a crash

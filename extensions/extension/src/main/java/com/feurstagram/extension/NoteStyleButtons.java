@@ -77,6 +77,9 @@ public final class NoteStyleButtons {
                 toast(context, "Text color: " + NoteStyleOverride.colorLabel() + ". Shows once you post.");
             }));
 
+            // A ConstraintLayout host throws when Instagram clones its ConstraintSet and a child has no id.
+            font.setId(View.generateViewId());
+            color.setId(View.generateViewId());
             host.addView(font, new ViewGroup.LayoutParams(size, size));
             host.addView(color, new ViewGroup.LayoutParams(size, size));
 

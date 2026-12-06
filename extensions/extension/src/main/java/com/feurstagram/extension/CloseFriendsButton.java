@@ -233,6 +233,7 @@ public final class CloseFriendsButton {
             if (state.button == null || state.button.getParent() != host) {
                 removeButton(state);
                 state.button = makeButton(context);
+                state.button.setId(View.generateViewId());
                 host.addView(state.button, new ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, dp(context, HEIGHT_DP)));
             }
