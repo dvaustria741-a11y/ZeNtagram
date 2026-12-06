@@ -95,8 +95,9 @@ val noteComboColorPatch = bytecodePatch(
             insns[i].isPut() && (insns[i] as FiveRegisterInstruction).registerD == value
         } ?: throw PatchException("Note colors: no put after the background color read")
         val put = insns[putAt] as FiveRegisterInstruction
-        val builderType = (put.reference as MethodReference).definingClass
-        val putParams = (put.reference as MethodReference).parameterTypes.map { it.toString() }
+        val putRef = (insns[putAt] as ReferenceInstruction).reference as MethodReference
+        val builderType = putRef.definingClass
+        val putParams = putRef.parameterTypes.map { it.toString() }
         if (putParams != listOf(builderType, OBJECT, STRING)) {
             throw PatchException("Note colors: the put is not (builder, Object, String): $putParams")
         }
