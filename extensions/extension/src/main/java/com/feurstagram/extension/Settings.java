@@ -966,8 +966,8 @@ public final class Settings {
     private static void buildNoteMusicOptions(Context context, LinearLayout group) {
         final List<RadioButton> marks = new ArrayList<>();
         for (int seconds : NoteMusicDuration.SECONDS) {
-            String support = seconds > 60 ? "Not verified: Instagram may cut it" : null;
-            LinearLayout row = makeRow(context, group, "Notes music clip: " + seconds + " seconds", support);
+            String support = NoteMusicClip.unverified(seconds) ? "Not verified: Instagram may cut it" : null;
+            LinearLayout row = makeRow(context, group, "Notes music clip: " + NoteMusicClip.label(seconds), support);
 
             RadioButton mark = new RadioButton(context);
             mark.setClickable(false);
