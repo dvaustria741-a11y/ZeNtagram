@@ -13,25 +13,37 @@ import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.feurstagram.patches.quoicouview.params
 import com.feurstagram.patches.shared.Constants.COMPATIBILITY_INSTAGRAM
 
-private object NoteMusicSelectionFingerprint : Fingerprint(
-    custom = { method, _ ->
-        method.implementation?.instructions?.any {
-            ((it as? ReferenceInstruction)?.reference as? StringReference)
-                ?.string == "note_music_selection"
-        } == true
-    },
+// Strings that anchor us to the note-music picker class.
+// At least one must appear in any method of the target class.
+private val ANCHOR_STRINGS = setOf(
+    "note_music_selection",
+    "new_song",
+    "note_music",
+    "song_note",
 )
 
+// Strategy A (pre-v457): string AND 30/30_000 literal in the same method.
 private object NewSongSheetFingerprint : Fingerprint(
     custom = { method, _ ->
         val insns = method.implementation?.instructions?.toList().orEmpty()
         insns.any {
             ((it as? ReferenceInstruction)?.reference as? StringReference)
-                ?.string == "new_song"
+                ?.string in ANCHOR_STRINGS
         } && insns.any {
             (it as? NarrowLiteralInstruction)?.narrowLiteral
                 ?.let { v -> v == 30 || v == 30_000 } == true
         }
+    },
+)
+
+// Strategy B (v457+): string anchor in any method → then search ALL methods
+// of that class for the 30/30_000 literal (they may have been split out).
+private object NoteMusicClassFingerprint : Fingerprint(
+    custom = { method, _ ->
+        method.implementation?.instructions?.any {
+            ((it as? ReferenceInstruction)?.reference as? StringReference)
+                ?.string in ANCHOR_STRINGS
+        } == true
     },
 )
 
@@ -42,8 +54,8 @@ private val CONST_OPCODES = setOf(
 private fun isCap(v: Int) = v == 30 || v == 30_000
 
 private fun replacement(original: Int, register: Int): String = when (original) {
-    30   -> "const/16 v$register, 0x3c"
-    else -> "const/16 v$register, 0xea60"
+    30   -> "const/16 v$register, 0x3c"       // 60 s
+    else -> "const/16 v$register, 0xea60"     // 60 000 ms
 }
 
 @Suppress("unused")
@@ -58,13 +70,23 @@ val noteMusicDurationPatch = bytecodePatch(
         data class Target(val classType: String, val methodName: String, val params: List<String>)
 
         val targets = buildList {
-            runCatching {
-                val fp = NoteMusicSelectionFingerprint
-                add(Target(fp.classDef.type, fp.method.name, fp.method.params))
-            }
+            // Strategy A: exact same-method match (works on older Instagram builds).
             runCatching {
                 val fp = NewSongSheetFingerprint
                 add(Target(fp.classDef.type, fp.method.name, fp.method.params))
+            }
+
+            // Strategy B: class-level scan — string in any method of the class,
+            // literal hunt across ALL methods of that class (v457+).
+            runCatching {
+                val classDef = NoteMusicClassFingerprint.classDef
+                classDef.methods
+                    .filter { method ->
+                        method.implementation?.instructions?.any { insn ->
+                            insn is NarrowLiteralInstruction && isCap(insn.narrowLiteral)
+                        } == true
+                    }
+                    .forEach { add(Target(classDef.type, it.name, it.params)) }
             }
         }.distinctBy { it.classType + it.methodName + it.params }
 
@@ -95,6 +117,6 @@ val noteMusicDurationPatch = bytecodePatch(
         }
 
         if (replacements == 0)
-            throw PatchException("No 30-second cap literal found")
+            throw PatchException("No 30-second cap literal found in note-music class")
     }
 }
