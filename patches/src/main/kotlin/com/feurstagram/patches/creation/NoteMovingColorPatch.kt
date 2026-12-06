@@ -17,14 +17,18 @@ private val BUBBLE_VIEWS = listOf(
     "Linstagram/features/direct/inbox/notes/creation/presentation/view/NotesCreationBubbleView;",
 )
 private const val SETTER = "setBubbleBackgroundColor"
-private const val MOVING = "$EXTENSION_PACKAGE/NoteMovingColor;"
+private const val HOOK = "$EXTENSION_PACKAGE/NoteBubbleColorHook;"
+
+// The combined colors paint through the tray bubble's own gradient method.
+private const val TRAY_BUBBLE = "Lcom/instagram/direct/inbox/notes/ui/NoteBubbleView;"
 
 @Suppress("unused")
 val noteMovingColorPatch = bytecodePatch(
     name = "Note moving color",
     description = "Bubble Editor page 8: one color that moves through cyan, blue, violet and pink. " +
-        "Drawn by this app only: the post carries a plain color, so people without this patch " +
-        "see a solid color.",
+        "Also paints the page 7 combined colors on the preview and on tray bubbles. Drawn by this " +
+        "app only: the post carries the first color, so people without this patch see a solid color " +
+        "unless the server keeps the color list.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
@@ -32,6 +36,14 @@ val noteMovingColorPatch = bytecodePatch(
     extendWith(EXTENSION)
 
     execute {
+        val gradient = mutableClassDefBy(TRAY_BUBBLE).methods.filter {
+            it.name == "setGradientBackground" &&
+                it.parameterTypes.map { p -> p.toString() } == listOf("Ljava/util/List;") && it.returnType == "V"
+        }
+        if (gradient.size != 1) {
+            throw PatchException("Moving color: expected 1 setGradientBackground(List) on $TRAY_BUBBLE, found ${gradient.size}")
+        }
+
         for (type in BUBBLE_VIEWS) {
             val setters = mutableClassDefBy(type).methods.filter {
                 it.name == SETTER && it.parameterTypes.map { p -> p.toString() } == listOf("I") &&
@@ -40,10 +52,11 @@ val noteMovingColorPatch = bytecodePatch(
             if (setters.size != 1) {
                 throw PatchException("Moving color: expected 1 $SETTER(I)V on $type, found ${setters.size}")
             }
-            // p0 is the bubble view, p1 the color. The call never throws.
+            // p0 is the bubble view, p1 the color. The call never throws. It starts the moving
+            // color or paints a combined color, and stops them again for any other color.
             setters.single().addInstructions(
                 0,
-                "invoke-static { p0, p1 }, $MOVING->onBubbleColor(Landroid/view/View;I)V",
+                "invoke-static { p0, p1 }, $HOOK->onBubbleColor(Landroid/view/View;I)V",
             )
         }
     }

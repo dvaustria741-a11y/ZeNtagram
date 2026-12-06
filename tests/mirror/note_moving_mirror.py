@@ -22,6 +22,7 @@ BUBBLE_VIEWS = [
     "Linstagram/features/direct/inbox/notes/creation/presentation/view/NotesCreationBubbleView;",
 ]
 SETTER = "setBubbleBackgroundColor"
+GRADIENT = "setGradientBackground"
 STATIC = 0x8
 failures = []
 
@@ -42,6 +43,11 @@ def main(dex_dir):
                 if cls.get_name() == type_name:
                     found = [(m.get_descriptor().replace(" ", ""), m.get_access_flags())
                              for m in cls.get_methods() if m.get_name() == SETTER]
+                    if type_name == BUBBLE_VIEWS[0]:
+                        gradient = [m.get_descriptor().replace(" ", "")
+                                    for m in cls.get_methods() if m.get_name() == GRADIENT]
+                        check("one %s(List)V on the tray bubble" % GRADIENT,
+                              gradient == ["(Ljava/util/List;)V"], gradient)
                     break
             if found is not None:
                 break

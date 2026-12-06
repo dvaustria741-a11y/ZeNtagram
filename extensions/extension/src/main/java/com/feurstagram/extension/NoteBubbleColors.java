@@ -94,6 +94,14 @@ public final class NoteBubbleColors {
 
     // --- Pure functions -----------------------------------------------------------------
 
+    /** The colors of the combined color whose first color is [argb], or null. */
+    static int[] comboFor(int argb) {
+        for (int[] combo : COMBOS) {
+            if (combo[0] == argb) return combo;
+        }
+        return null;
+    }
+
     /** The hex list of the combined color whose first color is [stockHex], in the same format. */
     static String[] comboHexes(String stockHex) {
         long argb = parseArgb(stockHex);
