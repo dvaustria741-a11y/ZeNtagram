@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/instants-gallery-upload
+      - feat/note-bubble-custom-style
   workflow_dispatch:
     inputs:
       apk_url:
