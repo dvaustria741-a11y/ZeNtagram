@@ -1,0 +1,149 @@
+package com.feurstagram.patches.creation
+
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.instructions
+import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.bytecodePatch
+import com.android.tools.smali.dexlib2.AccessFlags
+import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
+import com.feurstagram.patches.shared.Constants.COMPATIBILITY_INSTAGRAM
+import com.feurstagram.patches.shared.Constants.EXTENSION
+import com.feurstagram.patches.shared.Constants.EXTENSION_PACKAGE
+
+// The note post request writes note_customization with a request builder. Besides plain values
+// the same builder opens a list under a key and adds strings to it (the app does this for other
+// string lists). A combined color is sent as its first color in background_color_hex, as the app
+// would, plus the whole list under GRADIENT_KEY.
+//
+// EXPERIMENT: GRADIENT_KEY is the field name of the response model (NoteCustomTheme parser, plain
+// string in the dex). The request's key table has no gradient key, so that the server accepts it
+// as input is NOT verified. A wrong key may make the post of a combined color fail.
+private const val REQUEST = "CreateInboxTrayItemRequest"
+private const val CUSTOMIZATION = "note_customization"
+private const val FONT_KEY = "font_style"
+private const val GRADIENT_KEY = "background_color_gradient_hexes"
+
+private const val NOTE_CUSTOM_THEME =
+    "Lcom/instagram/direct/inbox/notes/models/domain/notecustomtheme/NoteCustomTheme;"
+private const val STRING = "Ljava/lang/String;"
+private const val OBJECT = "Ljava/lang/Object;"
+private const val COLORS = "$EXTENSION_PACKAGE/NoteBubbleColors;"
+
+// First of the 5 NoteCustomTheme string reads in the request is background_color_hex.
+private const val THEME_STRINGS = 5
+private const val BACKGROUND_AT = 0
+
+private fun Instruction.string(): String? =
+    ((this as? ReferenceInstruction)?.reference as? StringReference)?.string
+
+private fun Instruction.isPut(): Boolean =
+    opcode == Opcode.INVOKE_STATIC && (this as FiveRegisterInstruction).registerCount == 3
+
+@Suppress("unused")
+val noteComboColorPatch = bytecodePatch(
+    name = "Note combined colors",
+    description = "Bubble Editor page 7: six combined colors (Sunset, Aurora, Rainbow, Berry, " +
+        "Ocean, Candy). EXPERIMENT: sends the color list in the post request under a field name " +
+        "that is not verified as input. If a post with one fails, pick a solid color.",
+    default = true,
+) {
+    compatibleWith(COMPATIBILITY_INSTAGRAM)
+
+    extendWith(EXTENSION)
+
+    execute {
+        // 1. The one method that builds the request.
+        val owners = mutableListOf<Pair<String, String>>()
+        classDefForEach { cls ->
+            for (method in cls.methods) {
+                val strings = method.implementation?.instructions?.mapNotNull { it.string() }?.toSet()
+                    ?: continue
+                if (REQUEST in strings && CUSTOMIZATION in strings && FONT_KEY in strings) {
+                    owners += cls.type to method.name
+                }
+            }
+        }
+        if (owners.size != 1) {
+            throw PatchException("Note colors: expected 1 request method, found ${owners.size}: ${owners.take(5)}")
+        }
+        val (ownerType, methodName) = owners.single()
+        val method = mutableClassDefBy(ownerType).methods.single {
+            it.name == methodName &&
+                it.implementation?.instructions?.mapNotNull { insn -> insn.string() }?.contains(REQUEST) == true
+        }
+        val insns = method.instructions.toList()
+
+        // 2. The background_color_hex put: the first NoteCustomTheme string read, then its put.
+        val themeStrings = insns.indices.filter { i ->
+            val field = ((insns[i] as? ReferenceInstruction)?.reference as? FieldReference)
+            insns[i].opcode == Opcode.IGET_OBJECT && field != null &&
+                field.definingClass == NOTE_CUSTOM_THEME && field.type == STRING
+        }
+        if (themeStrings.size != THEME_STRINGS) {
+            throw PatchException("Note colors: expected $THEME_STRINGS NoteCustomTheme string reads, found ${themeStrings.size}")
+        }
+        val readAt = themeStrings[BACKGROUND_AT]
+        val value = (insns[readAt] as OneRegisterInstruction).registerA
+        val putAt = (readAt + 1..minOf(readAt + 10, insns.size - 1)).firstOrNull { i ->
+            insns[i].isPut() && (insns[i] as FiveRegisterInstruction).registerD == value
+        } ?: throw PatchException("Note colors: no put after the background color read")
+        val put = insns[putAt] as FiveRegisterInstruction
+        val builderType = (put.reference as MethodReference).definingClass
+        val putParams = (put.reference as MethodReference).parameterTypes.map { it.toString() }
+        if (putParams != listOf(builderType, OBJECT, STRING)) {
+            throw PatchException("Note colors: the put is not (builder, Object, String): $putParams")
+        }
+        val builder = put.registerC
+        val key = put.registerE
+        if (builder > 15 || value > 15 || key > 15) {
+            throw PatchException("Note colors: registers v$builder, v$value, v$key are out of reach")
+        }
+
+        // The key register must be dead after the put: the next touch of it is a write.
+        val next = insns.drop(putAt + 1).firstOrNull { (it as? OneRegisterInstruction)?.registerA == key }
+        val keyFree = next != null && (
+            next.opcode in listOf(Opcode.CONST, Opcode.CONST_16, Opcode.CONST_4, Opcode.CONST_STRING,
+                Opcode.CONST_STRING_JUMBO, Opcode.MOVE_RESULT_OBJECT, Opcode.MOVE_RESULT)
+            )
+        if (!keyFree) throw PatchException("Note colors: key register v$key is not free after the put")
+
+        // 3. The builder's list method and the list's add method, by shape: the only method of the
+        // builder that takes a String and returns another class, and the only method of that class
+        // that takes a String and returns void.
+        val builderClass = classDefBy(builderType)
+        val openers = builderClass.methods.filter {
+            !AccessFlags.STATIC.isSet(it.accessFlags) &&
+                it.parameterTypes.map { p -> p.toString() } == listOf(STRING) &&
+                it.returnType != "V" && it.returnType != builderType && !it.returnType.startsWith("Ljava/")
+        }
+        if (openers.size != 1) {
+            throw PatchException("Note colors: expected 1 list-opening method on $builderType, found ${openers.size}")
+        }
+        val listType = openers.single().returnType
+        val adders = classDefBy(listType).methods.filter {
+            !AccessFlags.STATIC.isSet(it.accessFlags) &&
+                it.parameterTypes.map { p -> p.toString() } == listOf(STRING) && it.returnType == "V"
+        }
+        if (adders.size != 1) {
+            throw PatchException("Note colors: expected 1 string add method on $listType, found ${adders.size}")
+        }
+        val spec = "${openers.single().name}|${adders.single().name}|$GRADIENT_KEY"
+
+        // 4. Right after the put: spec into the dead key register, then the extension call. It
+        // writes the list only when the hex just sent is the first color of a combined color.
+        method.addInstructions(
+            putAt + 1,
+            """
+                const-string v$key, "$spec"
+                invoke-static { v$builder, v$value, v$key }, $COLORS->gradient($OBJECT$STRING$STRING)V
+            """,
+        )
+    }
+}
