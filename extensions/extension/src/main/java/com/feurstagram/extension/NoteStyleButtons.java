@@ -242,13 +242,12 @@ public final class NoteStyleButtons {
             canvas.drawCircle(w / 2f, h / 2f, w / 2f - ring.getStrokeWidth(), ring);
 
             if (icon != null) {
-                float pad = w * 0.18f;
+                float pad = w * 0.2f;
                 box.set(pad, pad, w - pad, h - pad);
                 Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
                 p.setAlpha(Math.round(255 * alpha));
                 canvas.drawBitmap(icon, null, box, p);
-                // The artwork already has a rainbow bar, so a chosen color is a dot instead.
-                if (colorButton) drawDot(canvas, w, h, alpha);
+                if (colorButton) drawBar(canvas, w, h, alpha);
                 return;
             }
 
@@ -259,20 +258,6 @@ public final class NoteStyleButtons {
             float baseline = h / 2f - (glyph.descent() + glyph.ascent()) / 2f;
             canvas.drawText(colorButton ? "A" : "Aa", w / 2f, baseline - (colorButton ? h * 0.05f : 0f), glyph);
             if (colorButton) drawBar(canvas, w, h, alpha);
-        }
-
-        /** A small dot in the chosen text color, bottom right. Nothing when no color is chosen. */
-        private void drawDot(Canvas canvas, float w, float h, float alpha) {
-            long chosen = NoteStyleOverride.chosenColor();
-            if (chosen == 0L) return;
-            float r = w * 0.17f;
-            bar.setShader(null);
-            bar.setStyle(Paint.Style.FILL);
-            bar.setColor(FILL);
-            canvas.drawCircle(w * 0.76f, h * 0.76f, r + ring.getStrokeWidth(), bar);
-            bar.setColor((int) chosen);
-            bar.setAlpha(Math.round(255 * alpha));
-            canvas.drawCircle(w * 0.76f, h * 0.76f, r, bar);
         }
 
         /** The chosen text color under the glyph, or the gradient when nothing is chosen. */
