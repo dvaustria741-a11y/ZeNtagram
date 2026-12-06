@@ -101,10 +101,12 @@ public final class CloseFriendsButton {
     private static void release(State state) {
         try {
             STATES.remove(state.bubble);
-            if (state.listener != null) {
-                state.root.getViewTreeObserver().removeOnGlobalLayoutListener(state.listener);
+            ViewTreeObserver observer = state.root.getViewTreeObserver();
+            if (state.listener != null && observer.isAlive()) {
+                observer.removeOnGlobalLayoutListener(state.listener);
             }
-            removeButton(state);
+            // The button is not removed here: this runs inside the host's own detach loop.
+            state.button = null;
         } catch (Throwable ignored) {
             // The sheet is going away.
         }
