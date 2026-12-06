@@ -18,11 +18,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -34,6 +36,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * such author is kept here. An account that never shared Close Friends content with you is not
  * in the list, so the list can only be shorter than the truth. Nothing is sent anywhere and
  * nothing here changes what other people see: it is a local list.
+ *
+ * <p>It is shown from the note viewer sheet: {@link CloseFriendsButton} puts a View button next
+ * to the account's name when that account is in the list, and the button opens {@link #build}.
  *
  * <p>Sources (457.0.0.55.73):
  * <ul>
@@ -72,6 +77,8 @@ public final class CloseFriendsOf {
     private static final Map<String, LinkedHashMap<String, Friend>> ACCOUNTS = new LinkedHashMap<>();
     private static boolean loaded;
 
+    /** Bumped whenever the list changes, so the Notes button can cache what it reads. */
+    private static final AtomicInteger REVISION = new AtomicInteger();
     private static final AtomicInteger NOTES_READ = new AtomicInteger();
     private static final AtomicInteger NOTES_UNREADABLE = new AtomicInteger();
     private static final AtomicInteger NOTES_CLOSE_FRIENDS = new AtomicInteger();
@@ -333,6 +340,7 @@ public final class CloseFriendsOf {
             Friend updated = merge(old, id, name, source, now);
             if (old == null && friends.size() >= MAX_FRIENDS) dropOldest(friends);
             friends.put(key, updated);
+            if (old == null || !old.name.equals(updated.name)) REVISION.incrementAndGet();
             if (needsSave(old, updated)) save();
         }
     }
@@ -371,22 +379,30 @@ public final class CloseFriendsOf {
         }
     }
 
+    static int revision() {
+        return REVISION.get();
+    }
+
+    /** Lower-cased usernames in the signed-in account's list; accounts seen without a name are left out. */
+    static Set<String> currentNames() {
+        Set<String> names = new HashSet<>();
+        for (Friend friend : current()) {
+            if (!friend.name.isEmpty()) names.add(friend.name.toLowerCase(Locale.ROOT));
+        }
+        return names;
+    }
+
     private static void clear() {
         String viewer = viewer();
         synchronized (LOCK) {
             ensureLoaded();
             ACCOUNTS.remove(viewer);
+            REVISION.incrementAndGet();
             save();
         }
     }
 
     // --- Settings page -----------------------------------------------------------------
-
-    static String summary() {
-        int count = current().size();
-        if (count == 0) return "None seen yet";
-        return count == 1 ? "1 account" : count + " accounts";
-    }
 
     static void build(Context context, LinearLayout column) {
         column.removeAllViews();

@@ -39,8 +39,14 @@ import com.feurstagram.patches.shared.reelGetterNames
 // has_besties_media and user getters of its interface come from the model's serializer.
 //
 // The extension class has six stand-ins that answer null as built. Their bodies are written here.
+//
+// The list is shown on the note viewer sheet, not in Settings: NoteBubbleView.onAttachedToWindow
+// (a framework override, so its name is not obfuscated) hands each bubble to CloseFriendsButton,
+// which finds the sheet at runtime and puts a View button next to the account's name.
 private const val PATCH = "Has you in Close Friends"
 private const val CLOSE_FRIENDS_OF = "$EXTENSION_PACKAGE/CloseFriendsOf;"
+private const val CLOSE_FRIENDS_BUTTON = "$EXTENSION_PACKAGE/CloseFriendsButton;"
+private const val NOTE_BUBBLE_VIEW = "Lcom/instagram/direct/inbox/notes/ui/NoteBubbleView;"
 
 private const val NOTE_AUDIENCE = "Lcom/instagram/direct/inbox/notes/models/domain/NoteAudience;"
 private const val STRING = "Ljava/lang/String;"
@@ -66,10 +72,10 @@ private fun Instruction.methodRef(): MethodReference? =
 @Suppress("unused")
 val closeFriendsOfPatch = bytecodePatch(
     name = PATCH,
-    description = "Settings > Has you in Close Friends: lists the accounts whose Close Friends Notes or " +
-        "Stories reached you, which only happens when they have you on their list. Local only: it " +
-        "reads what Instagram sends you and changes nothing other people see. It is incomplete by " +
-        "nature, and it has no source for Instants or Posts on this build.",
+    description = "Adds a View button next to the account's name on the note viewer sheet. It opens the " +
+        "accounts whose Close Friends Notes or Stories reached you, which only happens when they have " +
+        "you on their list. Local only: it reads what Instagram sends you and changes nothing other " +
+        "people see. It is incomplete by nature, and it has no source for Instants or Posts on this build.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
@@ -149,7 +155,15 @@ val closeFriendsOfPatch = bytecodePatch(
         val besties = reelGetter(reelGetters, BESTIES_FIELD, BOOLEAN)
         val reelUser = reelGetter(reelGetters, REEL_USER_FIELD, INSTAGRAM_USER)
 
-        // 4. Edits, only after every lookup above succeeded.
+        // 4. The note viewer sheet's hook: the one onAttachedToWindow() of NoteBubbleView.
+        val bubbleAttach = Fingerprint(
+            definingClass = NOTE_BUBBLE_VIEW,
+            name = "onAttachedToWindow",
+            returnType = "V",
+            parameters = emptyList(),
+        ).method
+
+        // 5. Edits, only after every lookup above succeeded.
         rewriteStub(
             "noteAudience",
             """
@@ -214,6 +228,9 @@ val closeFriendsOfPatch = bytecodePatch(
             "invoke-static/range { v$noteRegister .. v$noteRegister }, $CLOSE_FRIENDS_OF->onNote(Ljava/lang/Object;)V",
         )
         hookReelParser("$CLOSE_FRIENDS_OF->onReel(Ljava/lang/Object;)V")
+
+        // p0 is the bubble. The call never throws.
+        bubbleAttach.addInstructions(0, "invoke-static { p0 }, $CLOSE_FRIENDS_BUTTON->onBubble(Landroid/view/View;)V")
     }
 }
 
