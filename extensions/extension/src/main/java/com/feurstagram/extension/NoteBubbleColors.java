@@ -103,16 +103,28 @@ public final class NoteBubbleColors {
 
     /**
      * Called by the patch at the start of the NoteCustomTheme constructor with its background hex
-     * and its list of gradient hexes. Returns the list to store: the same list unless this is a
-     * combined color and the theme has no list of its own. Never throws.
+     * and its list of gradient hexes. Returns the list to store. Never throws.
+     *
+     * A list this phone filled in is marked: its hexes start with alpha FE instead of FF, which
+     * looks the same. The app saves themes, so a filled list comes back later; the mark tells it
+     * apart from a list the server sent. With "only what the server sends" on, marked lists are
+     * dropped and only a server list is shown; every server list for a combined color is counted.
      */
     @SuppressWarnings("rawtypes")
     public static List themeGradient(String background, List stock) {
         try {
-            if (stock != null && stock.size() >= 2) return stock;
-            if (!paintsHere()) return stock;
-            String[] hexes = comboHexes(background);
-            return hexes == null ? stock : Arrays.asList(hexes);
+            int[] combo = comboForHex(background);
+            if (combo == null) return stock;
+
+            boolean ours = isMarked(stock);
+            if (stock != null && stock.size() >= 2 && !ours) {
+                countServerList();
+                return stock;
+            }
+            if (paintsHere()) {
+                return ours ? stock : Arrays.asList(markedHexes(combo));
+            }
+            return ours ? null : stock;
         } catch (Throwable t) {
             return stock;
         }
@@ -130,8 +142,28 @@ public final class NoteBubbleColors {
         }
     }
 
+    static final String KEY_SERVER_LISTS = "note_combo_server_lists";
+
     static String paintLabel() {
-        return paintsHere() ? "Painted on this phone" : "Only what the server sends (test)";
+        String mode = paintsHere() ? "Painted on this phone" : "Only what the server sends (test)";
+        return mode + " · server color lists seen: " + serverListsSeen();
+    }
+
+    /** How often a note with a combined color came with a color list from the server. */
+    static long serverListsSeen() {
+        try {
+            return Config.getLong(KEY_SERVER_LISTS, 0L);
+        } catch (Throwable t) {
+            return 0L;
+        }
+    }
+
+    private static void countServerList() {
+        try {
+            Config.putLong(KEY_SERVER_LISTS, serverListsSeen() + 1L);
+        } catch (Throwable ignored) {
+            // The count is only for the test.
+        }
     }
 
     static void pickPaint(Context context, Runnable changed) {
@@ -143,6 +175,29 @@ public final class NoteBubbleColors {
     }
 
     // --- Pure functions -----------------------------------------------------------------
+
+    /** The combined color whose first color is the hex [background], or null. */
+    static int[] comboForHex(String background) {
+        long argb = parseArgb(background);
+        return argb < 0L ? null : comboFor((int) argb);
+    }
+
+    /** The colors of [combo] as "#FExxxxxx": this phone's own marker, alpha FE instead of FF. */
+    static String[] markedHexes(int[] combo) {
+        String[] out = new String[combo.length];
+        for (int i = 0; i < combo.length; i++) {
+            out[i] = String.format(Locale.US, "#FE%06X", combo[i] & 0xFFFFFF);
+        }
+        return out;
+    }
+
+    /** True when [list] is a list this phone filled in. */
+    @SuppressWarnings("rawtypes")
+    static boolean isMarked(List list) {
+        if (list == null || list.isEmpty() || !(list.get(0) instanceof String)) return false;
+        String first = (String) list.get(0);
+        return first.length() == 9 && first.startsWith("#FE");
+    }
 
     /** The colors of the combined color whose first color is [argb], or null. */
     static int[] comboFor(int argb) {
