@@ -21,7 +21,7 @@ import com.feurstagram.patches.shared.Constants.EXTENSION_PACKAGE
 // initializer builds 5 pages of 6 ARGB Integers, then one list of the 5 pages. The editor
 // flattens that list and cuts it into pages of 6 (page count = ceil(size / 6.0), a page is
 // size-bounded with min). A 7th swatch inside a page would shift every later swatch, so
-// Cobalt goes after the last stock swatch: a 6th page with one swatch, nothing else moves.
+// the extra colors go after the last stock swatch and fill a 6th page, nothing else moves.
 private const val FIRST_SWATCH = -5404420 // 0xFFAD88FC, first swatch of the first page
 private const val PAGE_SIZE = 6
 private const val PAGES = 5
@@ -45,8 +45,8 @@ private fun Instruction.isIntegerPage(): Boolean {
 @Suppress("unused")
 val noteBubbleColorPatch = bytecodePatch(
     name = "Note bubble extra color",
-    description = "Adds Cobalt (#3D5AFE) as a 6th page in the Notes Bubble Editor. " +
-        "Whether other people see it depends on the server, which this patch cannot check.",
+    description = "Adds a 6th page of 6 cool colors (Cobalt, Deep Sky, Cyan, Ocean Teal, Emerald, " +
+        "Midnight) to the Notes Bubble Editor. Cobalt was seen on a second account.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
@@ -114,7 +114,7 @@ val noteBubbleColorPatch = bytecodePatch(
         val params = INTEGER.repeat(PAGE_SIZE)
         clinit.replaceInstruction(
             last,
-            "invoke-static/range { v${range.startRegister} .. v$end }, $BUBBLE_COLORS->withCobalt($params)$INTEGER_ARRAY",
+            "invoke-static/range { v${range.startRegister} .. v$end }, $BUBBLE_COLORS->withExtraColors($params)$INTEGER_ARRAY",
         )
     }
 }
