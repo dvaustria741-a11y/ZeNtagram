@@ -1,6 +1,5 @@
 package com.feurstagram.patches.creation
 
-import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
@@ -15,19 +14,21 @@ import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstructio
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import com.feurstagram.patches.shared.Constants.COMPATIBILITY_INSTAGRAM
+import com.feurstagram.patches.shared.Constants.EXTENSION
+import com.feurstagram.patches.shared.Constants.EXTENSION_PACKAGE
 
-// The Notes Bubble Editor keeps its swatches in one class. Its static initializer builds
-// 5 pages of 6 ARGB ints each (457.0.0.55.73). Page 1 is the purple row and starts with
-// lavender 0xFFAD88FC. The first page is built by a filled-new-array/range of 6 Integers.
-private const val FIRST_SWATCH = -5404420 // 0xFFAD88FC
+// The Notes Bubble Editor keeps its swatches in one class (457.0.0.55.73). Its static
+// initializer builds 5 pages of 6 ARGB Integers, then one list of the 5 pages. The editor
+// flattens that list and cuts it into pages of 6 (page count = ceil(size / 6.0), a page is
+// size-bounded with min). A 7th swatch inside a page would shift every later swatch, so
+// Cobalt goes after the last stock swatch: a 6th page with one swatch, nothing else moves.
+private const val FIRST_SWATCH = -5404420 // 0xFFAD88FC, first swatch of the first page
 private const val PAGE_SIZE = 6
 private const val PAGES = 5
 
-// New swatch: Cobalt 0xFF3D5AFE.
-private const val COBALT = -12756226
-
-private const val INTEGER_ARRAY = "[Ljava/lang/Integer;"
 private const val INTEGER = "Ljava/lang/Integer;"
+private const val INTEGER_ARRAY = "[Ljava/lang/Integer;"
+private const val BUBBLE_COLORS = "$EXTENSION_PACKAGE/NoteBubbleColors;"
 
 private fun Instruction.literal(): Int? = when (opcode) {
     Opcode.CONST_4, Opcode.CONST_16, Opcode.CONST, Opcode.CONST_HIGH16 ->
@@ -41,36 +42,26 @@ private fun Instruction.isIntegerPage(): Boolean {
     return type == INTEGER_ARRAY && (this as RegisterRangeInstruction).registerCount == PAGE_SIZE
 }
 
-/** True if the instruction reads [register] without being a plain write to it. */
-private fun Instruction.readsRegister(register: Int): Boolean {
-    if (this is RegisterRangeInstruction) {
-        return register in startRegister until startRegister + registerCount
-    }
-    if (this is FiveRegisterInstruction) {
-        val used = listOf(registerC, registerD, registerE, registerF, registerG).take(registerCount)
-        return register in used
-    }
-    return false
-}
-
 @Suppress("unused")
 val noteBubbleColorPatch = bytecodePatch(
     name = "Note bubble extra color",
-    description = "Adds Cobalt (#3D5AFE) to the purple row of the Notes Bubble Editor. " +
+    description = "Adds Cobalt (#3D5AFE) as a 6th page in the Notes Bubble Editor. " +
         "Whether other people see it depends on the server, which this patch cannot check.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
 
+    extendWith(EXTENSION)
+
     execute {
-        // 1. The swatch class: a static initializer that holds lavender and 5 Integer pages.
+        // 1. The swatch class: a static initializer with lavender and 5 Integer pages.
         val owners = mutableListOf<String>()
         classDefForEach { cls ->
             val clinit = cls.methods.firstOrNull { it.name == "<clinit>" } ?: return@classDefForEach
             val insns = clinit.implementation?.instructions?.toList() ?: return@classDefForEach
-            val pages = insns.count { it.isIntegerPage() }
-            val hasFirst = insns.any { it.literal() == FIRST_SWATCH }
-            if (pages == PAGES && hasFirst) owners += cls.type
+            if (insns.count { it.isIntegerPage() } == PAGES && insns.any { it.literal() == FIRST_SWATCH }) {
+                owners += cls.type
+            }
         }
         if (owners.size != 1) {
             throw PatchException(
@@ -82,52 +73,48 @@ val noteBubbleColorPatch = bytecodePatch(
         val clinit = mutableClassDefBy(owners.single()).methods.single { it.name == "<clinit>" }
         val insns = clinit.instructions.toList()
 
-        // 2. The first page is the first filled-new-array/range of 6 Integers.
-        val at = insns.indexOfFirst { it.isIntegerPage() }
-        val range = insns[at] as RegisterRangeInstruction
-        val start = range.startRegister
-        val extra = start + PAGE_SIZE
-
-        // The first page is the one that opens with lavender: the first const in the
-        // initializer is the first swatch.
         if (insns.firstNotNullOfOrNull { it.literal() } != FIRST_SWATCH) {
             throw PatchException("Bubble editor swatches: first page does not start with lavender")
         }
 
-        val impl = clinit.implementation!!
-        if (extra >= impl.registerCount) {
-            throw PatchException("Bubble editor swatches: no free register v$extra (registers: ${impl.registerCount})")
-        }
-        if (extra > 255) throw PatchException("Bubble editor swatches: register v$extra out of reach")
-
-        // v(extra) must be dead here: the next thing that touches it is a write.
-        val next = insns.drop(at + 1).firstOrNull {
-            (it is OneRegisterInstruction && it.registerA == extra) || it.readsRegister(extra)
-        }
-        val nextIsWrite = next != null && !next.readsRegister(extra) &&
-            (next.opcode == Opcode.MOVE_RESULT_OBJECT || next.literal() != null)
-        if (!nextIsWrite) {
-            throw PatchException("Bubble editor swatches: v$extra is not free after the first page")
-        }
-
-        // The page factory call after the array must be a static call that takes the array.
-        val factory = ((insns.getOrNull(at + 2) as? ReferenceInstruction)?.reference as? MethodReference)
-        if (factory == null || factory.parameterTypes.map { it.toString() } != listOf("[Ljava/lang/Object;")) {
-            throw PatchException("Bubble editor swatches: page factory call not found after the first page")
+        // 2. Each page: filled-new-array/range, move-result-object arr, invoke-static
+        // factory([Object), move-result-object list. Collect the list register of each page.
+        val pageAt = insns.indices.filter { insns[it].isIntegerPage() }
+        val listRegisters = pageAt.map { at ->
+            val array = insns.getOrNull(at + 1)
+            val call = (insns.getOrNull(at + 2) as? ReferenceInstruction)?.reference as? MethodReference
+            val list = insns.getOrNull(at + 3)
+            if (array?.opcode != Opcode.MOVE_RESULT_OBJECT || call == null ||
+                call.parameterTypes.map { it.toString() } != listOf("[Ljava/lang/Object;") ||
+                list?.opcode != Opcode.MOVE_RESULT_OBJECT
+            ) {
+                throw PatchException("Bubble editor swatches: page at $at is not array, factory call, list")
+            }
+            (list as OneRegisterInstruction).registerA
         }
 
-        // 3. Edit. Later edit first so the earlier index stays valid.
+        // 3. The list of pages is the last 5-register filled-new-array. Its registers must be
+        // the page lists in build order, so the last page built is the last page shown.
+        val outer = insns.lastOrNull { it.opcode == Opcode.FILLED_NEW_ARRAY && (it as FiveRegisterInstruction).registerCount == PAGES }
+            as? FiveRegisterInstruction
+            ?: throw PatchException("Bubble editor swatches: list of pages not found")
+        val outerRegisters = listOf(outer.registerC, outer.registerD, outer.registerE, outer.registerF, outer.registerG)
+        if (outerRegisters != listRegisters) {
+            throw PatchException(
+                "Bubble editor swatches: page order differs from build order: $outerRegisters vs $listRegisters"
+            )
+        }
+
+        // 4. Build the last page through the extension, which adds Cobalt. The call takes the
+        // same 6 registers and returns the same Integer array, so the move-result-object that
+        // follows stays as it is and no register is added.
+        val last = pageAt.last()
+        val range = insns[last] as RegisterRangeInstruction
+        val end = range.startRegister + PAGE_SIZE - 1
+        val params = INTEGER.repeat(PAGE_SIZE)
         clinit.replaceInstruction(
-            at,
-            "filled-new-array/range { v$start .. v$extra }, $INTEGER_ARRAY",
-        )
-        clinit.addInstructions(
-            at,
-            """
-                const v$extra, $COBALT
-                invoke-static { v$extra }, $INTEGER->valueOf(I)$INTEGER
-                move-result-object v$extra
-            """,
+            last,
+            "invoke-static/range { v${range.startRegister} .. v$end }, $BUBBLE_COLORS->withCobalt($params)$INTEGER_ARRAY",
         )
     }
 }
