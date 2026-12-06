@@ -965,9 +965,11 @@ public final class Settings {
 
     private static void buildNoteMusicOptions(Context context, LinearLayout group) {
         final List<RadioButton> marks = new ArrayList<>();
-        for (int seconds : NoteMusicDuration.SECONDS) {
-            String support = seconds > 60 ? "Not verified: Instagram may cut it" : null;
-            LinearLayout row = makeRow(context, group, "Notes music clip: " + seconds + " seconds", support);
+        for (int choice : NoteMusicDuration.CHOICES) {
+            String support = NoteMusicDuration.unverified(choice)
+                    ? "Not verified: Instagram may cut it" : null;
+            LinearLayout row = makeRow(context, group,
+                    "Notes music clip: " + NoteMusicDuration.label(choice), support);
 
             RadioButton mark = new RadioButton(context);
             mark.setClickable(false);
@@ -977,15 +979,15 @@ public final class Settings {
             marks.add(mark);
 
             row.setOnClickListener(v -> {
-                NoteMusicDuration.setSeconds(seconds);
+                NoteMusicDuration.setChoice(choice);
                 for (int i = 0; i < marks.size(); i++) {
-                    marks.get(i).setChecked(NoteMusicDuration.SECONDS[i] == seconds);
+                    marks.get(i).setChecked(NoteMusicDuration.CHOICES[i] == choice);
                 }
             });
         }
-        int current = NoteMusicDuration.seconds();
+        int current = NoteMusicDuration.choice();
         for (int i = 0; i < marks.size(); i++) {
-            marks.get(i).setChecked(NoteMusicDuration.SECONDS[i] == current);
+            marks.get(i).setChecked(NoteMusicDuration.CHOICES[i] == current);
         }
     }
 
