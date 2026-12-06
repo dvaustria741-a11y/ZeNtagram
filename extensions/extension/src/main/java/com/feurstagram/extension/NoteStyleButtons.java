@@ -90,10 +90,11 @@ public final class NoteStyleButtons {
 
                 @Override
                 public void onViewDetachedFromWindow(View v) {
+                    // The buttons must not be removed here: this runs inside the host's own
+                    // detach loop, and removing its children there corrupts that loop.
                     try {
-                        v.getViewTreeObserver().removeOnGlobalLayoutListener(layout);
-                        host.removeView(font);
-                        host.removeView(color);
+                        ViewTreeObserver observer = v.getViewTreeObserver();
+                        if (observer.isAlive()) observer.removeOnGlobalLayoutListener(layout);
                     } catch (Throwable ignored) {
                         // The screen is going away.
                     }
