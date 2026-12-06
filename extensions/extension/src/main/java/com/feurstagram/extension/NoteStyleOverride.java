@@ -6,6 +6,7 @@ import android.text.InputType;
 import android.widget.EditText;
 import android.widget.Toast;
 
+import java.lang.reflect.Constructor;
 import java.util.Locale;
 
 /**
@@ -38,12 +39,33 @@ public final class NoteStyleOverride {
         "Default", "White", "Black", "Gold", "Mint", "Sky", "Pink", "Lavender", "Red", "Custom hex",
     };
 
+    /** The theme class the post request reads, and the parameter count of its one constructor. */
+    private static final String THEME_CLASS =
+            "com.instagram.direct.inbox.notes.models.domain.notecustomtheme.NoteCustomTheme";
+    private static final int THEME_CTOR_PARAMS = 12;
+
     /** Alpha of the secondary text, used when the app's own value carries an alpha. */
     private static final int SECONDARY_ALPHA = 0xB3;
 
     private NoteStyleOverride() {}
 
     // --- Called by the patch ------------------------------------------------------------
+
+    /**
+     * The theme the request is about to read. A note posted with the default bubble has none, and
+     * the request then skips note_customization entirely, so a chosen font or text color would
+     * never be sent. With a style chosen, an empty theme (every field null) takes its place and
+     * the two puts fill it in. Without a chosen style the stock value is returned untouched.
+     */
+    public static Object theme(Object stock) {
+        if (stock != null) return stock;
+        try {
+            if (!hasStyle(chosenFont(), chosenColor())) return null;
+            return newEmpty(Class.forName(THEME_CLASS), THEME_CTOR_PARAMS);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
 
     public static String font(String stock) {
         try {
@@ -84,6 +106,21 @@ public final class NoteStyleOverride {
         if (!withAlpha) return String.format(Locale.US, "#%06X", rgb);
         int alpha = secondary ? SECONDARY_ALPHA : 0xFF;
         return String.format(Locale.US, "#%02X%06X", alpha, rgb);
+    }
+
+    static boolean hasStyle(String font, long argb) {
+        return (font != null && !font.isEmpty()) || argb != 0L;
+    }
+
+    /** An instance built with null for every parameter, or null if there is not exactly one such constructor. */
+    static Object newEmpty(Class<?> type, int paramCount) throws ReflectiveOperationException {
+        Constructor<?> match = null;
+        for (Constructor<?> constructor : type.getConstructors()) {
+            if (constructor.getParameterTypes().length != paramCount) continue;
+            if (match != null) return null;
+            match = constructor;
+        }
+        return match == null ? null : match.newInstance(new Object[paramCount]);
     }
 
     /** "#RRGGBB" or "RRGGBB" to opaque ARGB, or 0 when it is not a 6 digit hex. */

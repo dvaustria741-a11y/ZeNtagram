@@ -34,6 +34,14 @@ private const val OVERRIDE = "$EXTENSION_PACKAGE/NoteStyleOverride;"
 //   4 text_color_hex, 5 secondary_text_color_hex
 // The font is written after them: const-string "font_style", then the put.
 private const val THEME_STRINGS = 5
+
+// The whole note_customization block is skipped when the note has no NoteCustomTheme, which is
+// every note posted with the default bubble. The method loads that theme once from its own
+// field (GraphqlOptimisticPostOperation.A0E on this build) into a register, null-checks it, then
+// reads its fields. When a style is chosen and the theme is null, the extension hands back an
+// empty NoteCustomTheme built from its only 12-reference-parameter constructor (verified on the
+// dex), so the block runs and the two style puts have somewhere to go.
+private const val THEME_CTOR_PARAMS = 12
 private const val TEXT_AT = 3 // zero based
 private const val SECONDARY_AT = 4
 
@@ -47,8 +55,9 @@ private fun Instruction.isPut(): Boolean =
 val noteStylePatch = bytecodePatch(
     name = "Note font and text color",
     description = "Settings > More tweaks: pick the font and the text color of new Notes. " +
-        "Applies to every note type, songs included. The choice is sent in the post request, " +
-        "so it shows once the note is posted, and only if Instagram accepts it.",
+        "Applies to every note type, songs included, with or without a custom bubble color. " +
+        "The choice is sent in the post request, so it shows once the note is posted, and only " +
+        "if Instagram accepts it.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
@@ -120,6 +129,37 @@ val noteStylePatch = bytecodePatch(
             if (register > 15) throw PatchException("Note style: value register v$register is out of reach")
         }
 
+        // 3b. The theme load that the null check reads, and the constructor the extension calls.
+        val themeLoads = insns.indices.filter { i ->
+            val field = ((insns[i] as? ReferenceInstruction)?.reference as? FieldReference)
+            insns[i].opcode == Opcode.IGET_OBJECT && field != null &&
+                field.definingClass == ownerType && field.type == NOTE_CUSTOM_THEME
+        }
+        if (themeLoads.size != 1 || themeLoads.single() >= themeStrings.first()) {
+            throw PatchException(
+                "Note style: expected 1 NoteCustomTheme load from $ownerType before the theme reads, " +
+                    "found ${themeLoads.size}"
+            )
+        }
+        val themeLoadAt = themeLoads.single()
+        val themeRegister = (insns[themeLoadAt] as OneRegisterInstruction).registerA
+        if (themeRegister > 15) throw PatchException("Note style: theme register v$themeRegister is out of reach")
+        val nullChecked = insns.subList(themeLoadAt + 1, themeStrings.first()).any {
+            it.opcode == Opcode.IF_EQZ && (it as OneRegisterInstruction).registerA == themeRegister
+        }
+        if (!nullChecked) throw PatchException("Note style: no null check of the theme before its fields are read")
+
+        val constructors = mutableClassDefBy(NOTE_CUSTOM_THEME).methods.filter {
+            it.name == "<init>" && it.parameterTypes.size == THEME_CTOR_PARAMS &&
+                it.parameterTypes.all { type -> type.toString().startsWith("L") }
+        }
+        if (constructors.size != 1) {
+            throw PatchException(
+                "Note style: expected 1 NoteCustomTheme constructor with $THEME_CTOR_PARAMS reference " +
+                    "parameters, found ${constructors.size}"
+            )
+        }
+
         // 4. Edit, last put first so the earlier indices stay valid. Each call takes the value
         // the app was about to send and returns the value to send. No register is added.
         fun hook(at: Int, register: Int, call: String) = method.addInstructions(
@@ -132,5 +172,15 @@ val noteStylePatch = bytecodePatch(
         hook(fontPut, fontValue, "font")
         hook(secondaryPut, secondaryValue, "secondaryTextColor")
         hook(textPut, textValue, "textColor")
+
+        // The theme hook sits before every put, so it goes in last and moves nothing already done.
+        method.addInstructions(
+            themeLoadAt + 1,
+            """
+                invoke-static { v$themeRegister }, $OVERRIDE->theme(Ljava/lang/Object;)Ljava/lang/Object;
+                move-result-object v$themeRegister
+                check-cast v$themeRegister, $NOTE_CUSTOM_THEME
+            """,
+        )
     }
 }
