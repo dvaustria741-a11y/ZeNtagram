@@ -52,11 +52,6 @@ final class NoteMusicClip {
         return seconds == FULL_SONG ? "Full song" : seconds + " seconds";
     }
 
-    /** Only 60 s was heard on a second account. Longer clips and the full song were not. */
-    static boolean unverified(int seconds) {
-        return seconds == FULL_SONG || seconds > 60;
-    }
-
     /** The patch joins the resolved names with '|'. Null unless there are exactly eight. */
     static String[] parseLayout(String layout) {
         if (layout == null) return null;

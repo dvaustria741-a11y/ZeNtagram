@@ -1,6 +1,5 @@
 package com.feurstagram.extension;
 
-import android.app.AlertDialog;
 import android.content.Context;
 import android.widget.Toast;
 
@@ -18,8 +17,7 @@ import java.lang.reflect.Method;
  *       sheet.</li>
  * </ul>
  *
- * Only the 60 s choice is confirmed to reach other people. Longer clips and the full song
- * are not confirmed to be kept by Instagram's server.
+ * Every choice, 90 s and the full song included, was heard on a second account.
  */
 public final class NoteMusicDuration {
 
@@ -82,18 +80,11 @@ public final class NoteMusicDuration {
         int checked = -1;
         int current = seconds();
         for (int i = 0; i < SECONDS.length; i++) {
-            String text = NoteMusicClip.label(SECONDS[i]);
-            items[i] = NoteMusicClip.unverified(SECONDS[i]) ? text + " (not verified)" : text;
+            items[i] = NoteMusicClip.label(SECONDS[i]);
             if (SECONDS[i] == current) checked = i;
         }
-        new AlertDialog.Builder(context)
-                .setTitle("Notes music clip")
-                .setSingleChoiceItems(items, checked, (dialog, which) -> {
-                    dialog.dismiss();
-                    applyChoice(context, sheet, names, SECONDS[which]);
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        NoteMusicDialog.show(context, "Notes music clip", items, checked,
+                which -> applyChoice(context, sheet, names, SECONDS[which]));
     }
 
     private static void applyChoice(Context context, Object sheet, String[] names, int seconds) {
