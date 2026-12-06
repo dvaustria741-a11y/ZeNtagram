@@ -961,6 +961,28 @@ public final class Settings {
         LinearLayout noteMusic = addGroup(context, column);
         buildNoteMusicOptions(context, noteMusic);
         sealGroup(context, noteMusic);
+
+        LinearLayout noteStyle = addGroup(context, column);
+        buildNoteStyleOptions(context, noteStyle);
+        sealGroup(context, noteStyle);
+    }
+
+    private static void buildNoteStyleOptions(Context context, LinearLayout group) {
+        LinearLayout fontRow = makeRow(context, group, "Notes font", NoteStyleOverride.fontLabel());
+        fontRow.setOnClickListener(v -> NoteStyleOverride.pickFont(context,
+                () -> setSupportText(fontRow, NoteStyleOverride.fontLabel())));
+
+        LinearLayout colorRow = makeRow(context, group, "Notes text color", NoteStyleOverride.colorLabel());
+        colorRow.setOnClickListener(v -> NoteStyleOverride.pickTextColor(context,
+                () -> setSupportText(colorRow, NoteStyleOverride.colorLabel())));
+    }
+
+    /** The second line of a {@link #makeRow} row. */
+    private static void setSupportText(LinearLayout row, String text) {
+        View texts = row.getChildAt(0);
+        if (!(texts instanceof LinearLayout)) return;
+        View support = ((LinearLayout) texts).getChildAt(1);
+        if (support instanceof TextView) ((TextView) support).setText(text);
     }
 
     private static void buildNoteMusicOptions(Context context, LinearLayout group) {
