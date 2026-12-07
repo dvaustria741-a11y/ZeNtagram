@@ -35,6 +35,7 @@ private const val NOTE_CUSTOM_THEME =
 private const val STRING = "Ljava/lang/String;"
 private const val OBJECT = "Ljava/lang/Object;"
 private const val COLORS = "$EXTENSION_PACKAGE/NoteBubbleColors;"
+private const val PROBE = "$EXTENSION_PACKAGE/NoteThemeProbe;"
 
 // First of the 5 NoteCustomTheme string reads in the request is background_color_hex.
 private const val THEME_STRINGS = 5
@@ -181,6 +182,19 @@ val noteComboColorPatch = bytecodePatch(
                 invoke-static { p6, p12 }, $COLORS->themeGradient($STRING$LIST)$LIST
                 move-result-object p12
             """,
+        )
+
+        // The probe sees every parameter as the app passed it, before the line above can change
+        // the list. Order, confirmed by the constructor's field stores: activation type, effect
+        // type, font, attribution, number of uses, background hex, custom emoji, customization
+        // id, secondary text hex, stroke hex, text hex, gradient hexes. It only reads.
+        if ((5..10).any { types[it] != STRING }) {
+            throw PatchException("Note colors: constructor parameters 6 to 11 are not all String: $types")
+        }
+        val probeParams = OBJECT.repeat(5) + STRING.repeat(6) + LIST
+        constructor.addInstructions(
+            0,
+            "invoke-static/range { p1 .. p12 }, $PROBE->record($probeParams)V",
         )
     }
 }

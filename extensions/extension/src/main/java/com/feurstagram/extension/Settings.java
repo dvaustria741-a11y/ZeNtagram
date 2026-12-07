@@ -978,6 +978,10 @@ public final class Settings {
         LinearLayout comboRow = makeRow(context, group, "Combined colors", NoteBubbleColors.paintLabel());
         comboRow.setOnClickListener(v -> NoteBubbleColors.pickPaint(context,
                 () -> setSupportText(comboRow, NoteBubbleColors.paintLabel())));
+
+        LinearLayout probeRow = makeRow(context, group, "Note theme probe", NoteThemeProbe.label());
+        probeRow.setOnClickListener(v -> NoteThemeProbe.show(context,
+                () -> setSupportText(probeRow, NoteThemeProbe.label())));
     }
 
     /** The second line of a {@link #makeRow} row. */
