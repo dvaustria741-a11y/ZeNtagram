@@ -6,22 +6,23 @@ import android.text.InputType;
 import android.widget.EditText;
 import android.widget.Toast;
 
-import java.lang.reflect.Constructor;
 import java.util.Locale;
 
 /**
- * Font and text color for new Notes.
+ * Font, text color and emoji for new Notes.
  *
- * The note request carries {@code font_style}, {@code text_color_hex} and
- * {@code secondary_text_color_hex} inside {@code note_customization}, for every note type.
- * The patch calls {@link #font}, {@link #textColor} and {@link #secondaryTextColor} on the
- * value just before it is written into that request. Nothing here changes the editor preview:
- * the choice shows once the note is posted.
+ * The note request carries {@code font_style}, {@code text_color_hex},
+ * {@code secondary_text_color_hex} and {@code custom_emoji} inside {@code note_customization},
+ * for every note type. The patch calls {@link #font}, {@link #textColor},
+ * {@link #secondaryTextColor} and {@link #emoji} on the value just before it is written into
+ * that request. Nothing here changes the editor preview: the choice shows once the note is
+ * posted, and only if the server keeps it.
  */
 public final class NoteStyleOverride {
 
     static final String KEY_FONT = "note_font_style";
     static final String KEY_TEXT_COLOR = "note_text_color";
+    static final String KEY_EMOJI = "note_custom_emoji";
 
     /** NoteFontStyle values the app itself knows (457.0.0.55.73). The first is "no override". */
     static final String[] FONT_VALUES = {
@@ -53,15 +54,16 @@ public final class NoteStyleOverride {
 
     /**
      * The theme the request is about to read. A note posted with the default bubble has none, and
-     * the request then skips note_customization entirely, so a chosen font or text color would
-     * never be sent. With a style chosen, an empty theme (every field null) takes its place and
-     * the two puts fill it in. Without a chosen style the stock value is returned untouched.
+     * the request then skips note_customization entirely, so a chosen font, text color or emoji
+     * would never be sent. With a style chosen, a theme that has only the activation type takes
+     * its place: the request skips the block when that type is null, so it must be set. Without a
+     * chosen style, or when the theme cannot be built, the stock value is returned untouched.
      */
     public static Object theme(Object stock) {
         if (stock != null) return stock;
         try {
-            if (!hasStyle(chosenFont(), chosenColor())) return null;
-            return newEmpty(Class.forName(THEME_CLASS), THEME_CTOR_PARAMS);
+            if (!hasStyle(chosenFont(), chosenColor(), chosenEmoji())) return null;
+            return NoteActivation.newTheme(Class.forName(THEME_CLASS), THEME_CTOR_PARAMS, NoteActivation.USER_LED);
         } catch (Throwable t) {
             return null;
         }
@@ -92,6 +94,15 @@ public final class NoteStyleOverride {
         }
     }
 
+    public static String emoji(String stock) {
+        try {
+            String chosen = chosenEmoji();
+            return chosen.isEmpty() ? stock : chosen;
+        } catch (Throwable t) {
+            return stock;
+        }
+    }
+
     // --- Pure functions -----------------------------------------------------------------
 
     /**
@@ -108,19 +119,8 @@ public final class NoteStyleOverride {
         return String.format(Locale.US, "#%02X%06X", alpha, rgb);
     }
 
-    static boolean hasStyle(String font, long argb) {
-        return (font != null && !font.isEmpty()) || argb != 0L;
-    }
-
-    /** An instance built with null for every parameter, or null if there is not exactly one such constructor. */
-    static Object newEmpty(Class<?> type, int paramCount) throws ReflectiveOperationException {
-        Constructor<?> match = null;
-        for (Constructor<?> constructor : type.getConstructors()) {
-            if (constructor.getParameterTypes().length != paramCount) continue;
-            if (match != null) return null;
-            match = constructor;
-        }
-        return match == null ? null : match.newInstance(new Object[paramCount]);
+    static boolean hasStyle(String font, long argb, String emoji) {
+        return (font != null && !font.isEmpty()) || argb != 0L || (emoji != null && !emoji.isEmpty());
     }
 
     /** "#RRGGBB" or "RRGGBB" to opaque ARGB, or 0 when it is not a 6 digit hex. */
@@ -154,6 +154,17 @@ public final class NoteStyleOverride {
         return Config.getLong(KEY_TEXT_COLOR, 0L);
     }
 
+    /** The stored emoji, checked again on every read, or "" for none. */
+    static String chosenEmoji() {
+        String cleaned = NoteEmoji.clean(Config.getString(KEY_EMOJI, ""));
+        return cleaned == null ? "" : cleaned;
+    }
+
+    static String emojiLabel() {
+        String value = chosenEmoji();
+        return value.isEmpty() ? "Default" : value;
+    }
+
     static String fontLabel() {
         String value = chosenFont();
         for (int i = 0; i < FONT_VALUES.length; i++) {
@@ -179,10 +190,11 @@ public final class NoteStyleOverride {
         for (int i = 0; i < FONT_VALUES.length; i++) {
             if (FONT_VALUES[i].equals(current)) checked = i;
         }
-        NoteMusicDialog.show(context, "Notes font", FONT_LABELS, checked, which -> {
-            Config.putString(KEY_FONT, FONT_VALUES[which]);
-            changed.run();
-        });
+        NoteMusicDialog.show(context, "Notes font (look is approximate)", FONT_LABELS,
+                NoteFontPreview.faces(), checked, which -> {
+                    Config.putString(KEY_FONT, FONT_VALUES[which]);
+                    changed.run();
+                });
     }
 
     static void pickTextColor(Context context, Runnable changed) {
@@ -200,6 +212,46 @@ public final class NoteStyleOverride {
             Config.putLong(KEY_TEXT_COLOR, COLOR_VALUES[which]);
             changed.run();
         });
+    }
+
+    static void pickEmoji(Context context, Runnable changed) {
+        EditText input = new EditText(context);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setHint("Type or paste one emoji");
+        input.setText(chosenEmoji());
+        input.setTextColor(Settings.ON_SURFACE);
+        input.setHintTextColor(Settings.ON_SURFACE_VARIANT);
+        input.setTextSize(24);
+        new AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Notes emoji")
+                .setView(input)
+                .setNegativeButton("Cancel", null)
+                .setNeutralButton("Default", (dialog, which) -> {
+                    Config.putString(KEY_EMOJI, "");
+                    changed.run();
+                })
+                .setPositiveButton("Save", (dialog, which) -> {
+                    String cleaned = NoteEmoji.clean(input.getText().toString());
+                    if (cleaned == null || !isSingleGrapheme(cleaned)) {
+                        Toast.makeText(context, "Use exactly one emoji", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    Config.putString(KEY_EMOJI, cleaned);
+                    changed.run();
+                })
+                .show();
+    }
+
+    /** One user-perceived character. Accepts the text when the platform cannot tell. */
+    private static boolean isSingleGrapheme(String text) {
+        try {
+            android.icu.text.BreakIterator iterator = android.icu.text.BreakIterator.getCharacterInstance();
+            iterator.setText(text);
+            iterator.first();
+            return iterator.next() == text.length();
+        } catch (Throwable t) {
+            return true;
+        }
     }
 
     private static void askHex(Context context, Runnable changed) {

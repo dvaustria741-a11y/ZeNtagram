@@ -27,6 +27,10 @@ private const val NOTE_CUSTOM_THEME =
 private const val STRING = "Ljava/lang/String;"
 private const val OVERRIDE = "$EXTENSION_PACKAGE/NoteStyleOverride;"
 
+// Right after the theme null check the request reads the theme's activation type and jumps over
+// the whole block when it is null, so a theme with every field null still sends nothing. The
+// extension's theme therefore carries the activation type "user_led_customization".
+//
 // Inside note_customization the NoteCustomTheme string fields are written in this order, each
 // as: iget-object value, key lookup, invoke-static put(builder, value, key). Decoded from the
 // key tables of this build and checked on the dex:
@@ -38,11 +42,12 @@ private const val THEME_STRINGS = 5
 // The whole note_customization block is skipped when the note has no NoteCustomTheme, which is
 // every note posted with the default bubble. The method loads that theme once from its own
 // field (GraphqlOptimisticPostOperation.A0E on this build) into a register, null-checks it, then
-// reads its fields. When a style is chosen and the theme is null, the extension hands back an
-// empty NoteCustomTheme built from its only 12-reference-parameter constructor (verified on the
-// dex), so the block runs and the two style puts have somewhere to go.
+// reads its fields. When a style is chosen and the theme is null, the extension hands back a
+// NoteCustomTheme built from its only 12-reference-parameter constructor (verified on the dex)
+// with just the activation type set, so the block runs and the style puts have somewhere to go.
 private const val THEME_CTOR_PARAMS = 12
-private const val TEXT_AT = 3 // zero based
+private const val EMOJI_AT = 1 // zero based
+private const val TEXT_AT = 3
 private const val SECONDARY_AT = 4
 
 private fun Instruction.string(): String? =
@@ -53,8 +58,8 @@ private fun Instruction.isPut(): Boolean =
 
 @Suppress("unused")
 val noteStylePatch = bytecodePatch(
-    name = "Note font and text color",
-    description = "Settings > More tweaks: pick the font and the text color of new Notes. " +
+    name = "Note font, text color and emoji",
+    description = "Settings > More tweaks: pick the font, the text color and the emoji of new Notes. " +
         "Applies to every note type, songs included, with or without a custom bubble color. " +
         "The choice is sent in the post request, so it shows once the note is posted, and only " +
         "if Instagram accepts it.",
@@ -120,12 +125,13 @@ val noteStylePatch = bytecodePatch(
             return at to value
         }
 
+        val (emojiPut, emojiValue) = putFor(themeStrings[EMOJI_AT])
         val (textPut, textValue) = putFor(themeStrings[TEXT_AT])
         val (secondaryPut, secondaryValue) = putFor(themeStrings[SECONDARY_AT])
-        if (!(textPut < secondaryPut && secondaryPut < fontPut)) {
-            throw PatchException("Note style: puts are not in text, secondary, font order")
+        if (!(emojiPut < textPut && textPut < secondaryPut && secondaryPut < fontPut)) {
+            throw PatchException("Note style: puts are not in emoji, text, secondary, font order")
         }
-        for (register in listOf(fontValue, textValue, secondaryValue)) {
+        for (register in listOf(fontValue, textValue, secondaryValue, emojiValue)) {
             if (register > 15) throw PatchException("Note style: value register v$register is out of reach")
         }
 
@@ -172,6 +178,7 @@ val noteStylePatch = bytecodePatch(
         hook(fontPut, fontValue, "font")
         hook(secondaryPut, secondaryValue, "secondaryTextColor")
         hook(textPut, textValue, "textColor")
+        hook(emojiPut, emojiValue, "emoji")
 
         // The theme hook sits before every put, so it goes in last and moves nothing already done.
         method.addInstructions(

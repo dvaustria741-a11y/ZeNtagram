@@ -36,6 +36,12 @@ final class NoteMusicDialog {
     private NoteMusicDialog() {}
 
     static void show(Context context, String title, String[] labels, int checked, OnPick listener) {
+        show(context, title, labels, null, checked, listener);
+    }
+
+    /** [faces], when not null, gives each row's label its own typeface; entries may be null. */
+    static void show(Context context, String title, String[] labels, Typeface[] faces, int checked,
+            OnPick listener) {
         final Dialog dialog = new Dialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
@@ -63,7 +69,8 @@ final class NoteMusicDialog {
         list.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
-            list.addView(row(context, labels[i], i == checked, v -> {
+            Typeface face = faces != null && i < faces.length ? faces[i] : null;
+            list.addView(row(context, labels[i], face, i == checked, v -> {
                 dialog.dismiss();
                 listener.onPick(index);
             }), new LinearLayout.LayoutParams(
@@ -109,7 +116,8 @@ final class NoteMusicDialog {
         dialog.show();
     }
 
-    private static View row(Context context, String label, boolean checked, View.OnClickListener onClick) {
+    private static View row(Context context, String label, Typeface face, boolean checked,
+            View.OnClickListener onClick) {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -123,6 +131,7 @@ final class NoteMusicDialog {
         text.setText(label);
         text.setTextColor(Settings.ON_SURFACE);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        if (face != null) text.setTypeface(face);
         row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         RadioButton mark = new RadioButton(context);

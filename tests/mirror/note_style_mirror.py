@@ -1,5 +1,6 @@
 """
-Androguard mirror of every resolver in patches/.../creation/NoteStylePatch.kt, run on the real
+Androguard mirror of every resolver in patches/.../creation/NoteStylePatch.kt, plus the lookups
+the extension's NoteActivation relies on (activation enum, its wire value, the constructor), run on the real
 classes*.dex of Instagram 457.0.0.55.73. Each step prints PASS/FAIL with what it found, so a
 failure shows which lookup the patch would throw on. Nothing here is a source of truth: the
 Kotlin is. Keep them in step.
@@ -21,7 +22,8 @@ from androguard.core.dex import DEX  # noqa: E402
 REQUEST, CUSTOMIZATION, FONT_KEY = "CreateInboxTrayItemRequest", "note_customization", "font_style"
 THEME = "Lcom/instagram/direct/inbox/notes/models/domain/notecustomtheme/NoteCustomTheme;"
 STRING = "Ljava/lang/String;"
-THEME_STRINGS, TEXT_AT, SECONDARY_AT, THEME_CTOR_PARAMS = 5, 3, 4, 12
+THEME_STRINGS, EMOJI_AT, TEXT_AT, SECONDARY_AT, THEME_CTOR_PARAMS = 5, 1, 3, 4, 12
+USER_LED = "user_led_customization"
 FIELD = re.compile(r"(L[^;\s]+;)->(\S+)\s+(\S+)$")
 REGS = re.compile(r"^((?:v\d+(?:, )?)+)")
 
@@ -117,12 +119,13 @@ def main(dex_dir):
                 return i, value
         return None, value
 
+    emoji_put, emoji_value = put_for(strings_at[EMOJI_AT])
     text_put, text_value = put_for(strings_at[TEXT_AT])
     sec_put, sec_value = put_for(strings_at[SECONDARY_AT])
-    check(text_put is not None and sec_put is not None and text_put < sec_put < font_put,
-          "puts in text, secondary, font order", f"{text_put} {sec_put} {font_put}")
-    check(all(r <= 15 for r in (font_value, text_value, sec_value)), "value registers reachable",
-          f"v{text_value} v{sec_value} v{font_value}")
+    check(None not in (emoji_put, text_put, sec_put) and emoji_put < text_put < sec_put < font_put,
+          "puts in emoji, text, secondary, font order", f"{emoji_put} {text_put} {sec_put} {font_put}")
+    check(all(r <= 15 for r in (font_value, text_value, sec_value, emoji_value)), "value registers reachable",
+          f"v{emoji_value} v{text_value} v{sec_value} v{font_value}")
 
     # 3b. The theme load, its null check, and the constructor.
     loads = [i for i, (n, o) in enumerate(insns)
@@ -140,6 +143,31 @@ def main(dex_dir):
              if m.get_name() == "<init>" and len(param_types(m.get_descriptor())) == THEME_CTOR_PARAMS
              and all(t.startswith("L") for t in param_types(m.get_descriptor()))]
     check(len(ctors) == 1, "one 12-reference-parameter constructor", str([m.get_descriptor()[:60] for m in ctors]))
+
+    # 3c. A theme without an activation type is skipped: the A00 read is null checked, and the
+    # branch must leave the block, so the extension has to give its theme an activation type.
+    act_at = next((i for i, (n, o) in enumerate(insns) if n == "iget-object" and FIELD.search(o)
+                   and FIELD.search(o).group(1) == THEME and FIELD.search(o).group(2) == "A00"), None)
+    check(act_at is not None and act_at < strings_at[0], "activation type read before the string reads", str(act_at))
+    act_reg = regs(insns[act_at][1])[0]
+    skips = [n for n, o in insns[act_at + 1:act_at + 3] if n == "if-eqz" and regs(o)[0] == act_reg]
+    check(len(skips) == 1, "activation null check right after its read", str(insns[act_at + 1][1][:50]))
+    act_type = FIELD.search(insns[act_at][1]).group(3)
+    ctor_params = param_types(ctors[0].get_descriptor())
+    check(ctor_params[0] == act_type, "constructor's first parameter is the activation enum",
+          f"{ctor_params[0]} vs {act_type}")
+    act_cls = next(c for d in load_matching(paths, "NoteActivationType_unspecified", act_type)
+                   for c in d.get_classes() if c.get_name() == act_type)
+    check(act_cls.get_superclassname() == "Ljava/lang/Enum;", "activation type is an enum", act_cls.get_superclassname())
+    act_clinit = next(m for m in act_cls.get_methods() if m.get_name() == "<clinit>")
+    act_consts = [const_string(o) for n, o in listing(act_clinit) if n.startswith("const-string")]
+    check(act_consts.count(USER_LED) == 1, "one activation constant with the wire value", USER_LED)
+    at = act_consts.index(USER_LED)
+    check(act_consts[at + 1] == "USER_LED_CUSTOMIZATION", "its name follows the wire value", str(act_consts[at + 1]))
+    wire_fields = [f for f in act_cls.get_fields() if "static" not in f.get_access_flags_string()
+                   and f.get_descriptor() == STRING]
+    check(len(wire_fields) == 1, "one instance String field holds the wire value",
+          str([f.get_name() for f in wire_fields]))
 
     # 4. The font strings the extension offers are exactly the app's own enum values.
     font_load = next(o for n, o in insns if n == "iget-object" and FIELD.search(o)
