@@ -126,6 +126,11 @@ public final class NoteBubbleColors {
             if (paintsHere()) {
                 return ours ? stock : Arrays.asList(markedHexes(combo));
             }
+            // Only what the server sends. The one exception is the note you just posted: the
+            // app builds its theme from the editor with a list of just the swatch color, and
+            // shows it until the server's copy arrives. Show what was posted, so your own bubble
+            // matches what others get. Marked, so it is dropped again when the app loads it back.
+            if (isEditorList(stock, background)) return Arrays.asList(markedHexes(combo));
             return ours ? null : stock;
         } catch (Throwable t) {
             return stock;
@@ -196,6 +201,14 @@ public final class NoteBubbleColors {
             out[i] = String.format(Locale.US, "#FE%06X", combo[i] & 0xFFFFFF);
         }
         return out;
+    }
+
+    /** True when [list] holds exactly one hex and it is the background: the editor's own list. */
+    @SuppressWarnings("rawtypes")
+    static boolean isEditorList(List list, String background) {
+        if (list == null || list.size() != 1 || !(list.get(0) instanceof String)) return false;
+        long only = parseArgb((String) list.get(0));
+        return only >= 0L && only == parseArgb(background);
     }
 
     /** True when [list] is a list this phone filled in. */
