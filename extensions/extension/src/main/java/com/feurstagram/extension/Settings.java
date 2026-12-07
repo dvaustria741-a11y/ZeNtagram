@@ -979,9 +979,6 @@ public final class Settings {
         emojiRow.setOnClickListener(v -> NoteStyleOverride.pickEmoji(context,
                 () -> setSupportText(emojiRow, NoteStyleOverride.emojiLabel())));
 
-        LinearLayout sentRow = makeRow(context, group, "Last note request", NoteStyleOverride.lastSentLabel());
-        sentRow.setOnClickListener(v -> setSupportText(sentRow, NoteStyleOverride.lastSentLabel()));
-
         LinearLayout comboRow = makeRow(context, group, "Combined colors", NoteBubbleColors.paintLabel());
         comboRow.setOnClickListener(v -> NoteBubbleColors.pickPaint(context,
                 () -> setSupportText(comboRow, NoteBubbleColors.paintLabel())));

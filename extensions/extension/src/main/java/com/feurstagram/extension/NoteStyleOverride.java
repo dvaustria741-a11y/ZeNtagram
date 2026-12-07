@@ -23,7 +23,6 @@ public final class NoteStyleOverride {
     static final String KEY_FONT = "note_font_style";
     static final String KEY_TEXT_COLOR = "note_text_color";
     static final String KEY_EMOJI = "note_custom_emoji";
-    static final String KEY_LAST_SENT = "note_last_sent";
 
     /** NoteFontStyle values the app itself knows (457.0.0.55.73). The first is "no override". */
     static final String[] FONT_VALUES = {
@@ -61,19 +60,11 @@ public final class NoteStyleOverride {
      * chosen style, or when the theme cannot be built, the stock value is returned untouched.
      */
     public static Object theme(Object stock) {
-        sentTheme = stock != null ? "app theme" : "no theme";
-        sentFont = sentText = sentEmoji = "-";
         if (stock != null) return stock;
         try {
-            if (!hasStyle(chosenFont(), chosenColor(), chosenEmoji())) {
-                remember();
-                return null;
-            }
-            Object built = NoteActivation.newTheme(Class.forName(THEME_CLASS), THEME_CTOR_PARAMS, NoteActivation.USER_LED);
-            sentTheme = built != null ? "built by tweak" : "build failed";
-            return built;
+            if (!hasStyle(chosenFont(), chosenColor(), chosenEmoji())) return null;
+            return NoteActivation.newTheme(Class.forName(THEME_CLASS), THEME_CTOR_PARAMS, NoteActivation.USER_LED);
         } catch (Throwable t) {
-            sentTheme = "build failed";
             return null;
         }
     }
@@ -81,10 +72,7 @@ public final class NoteStyleOverride {
     public static String font(String stock) {
         try {
             String chosen = chosenFont();
-            String out = chosen.isEmpty() ? stock : chosen;
-            sentFont = String.valueOf(out);
-            remember();
-            return out;
+            return chosen.isEmpty() ? stock : chosen;
         } catch (Throwable t) {
             return stock;
         }
@@ -92,9 +80,7 @@ public final class NoteStyleOverride {
 
     public static String textColor(String stock) {
         try {
-            String out = restyle(stock, chosenColor(), false);
-            sentText = String.valueOf(out);
-            return out;
+            return restyle(stock, chosenColor(), false);
         } catch (Throwable t) {
             return stock;
         }
@@ -111,39 +97,10 @@ public final class NoteStyleOverride {
     public static String emoji(String stock) {
         try {
             String chosen = chosenEmoji();
-            String out = chosen.isEmpty() ? stock : chosen;
-            sentEmoji = String.valueOf(out);
-            return out;
+            return chosen.isEmpty() ? stock : chosen;
         } catch (Throwable t) {
             return stock;
         }
-    }
-
-    // --- Last request record ------------------------------------------------------------
-
-    private static volatile String sentTheme = "-";
-    private static volatile String sentFont = "-";
-    private static volatile String sentText = "-";
-    private static volatile String sentEmoji = "-";
-
-    /** Written by the font hook, the last one to run, so it holds the whole request. */
-    private static void remember() {
-        try {
-            Config.putString(KEY_LAST_SENT, sentSummary(sentTheme, sentFont, sentText, sentEmoji));
-        } catch (Throwable ignored) {
-            // The record is a diagnostic only.
-        }
-    }
-
-    static String sentSummary(String theme, String font, String text, String emoji) {
-        return "theme: " + theme + ", font_style: " + font + ", text_color_hex: " + text
-                + ", custom_emoji: " + emoji;
-    }
-
-    /** What the post hooks wrote into the last note request, or a hint when none ran yet. */
-    static String lastSentLabel() {
-        String value = Config.getString(KEY_LAST_SENT, "");
-        return value == null || value.isEmpty() ? "No note posted since install" : value;
     }
 
     // --- Pure functions -----------------------------------------------------------------
