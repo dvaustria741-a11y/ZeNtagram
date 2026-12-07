@@ -15,6 +15,11 @@ import java.util.WeakHashMap;
  * bubble view is given exactly that color, it is handed a new color every {@link #FRAME_MS}
  * through its own setBubbleBackgroundColor. Only a phone running this patch can show it, so it
  * is local to patched phones by design.
+ *
+ * A posted note comes back with a color list, which {@link NoteBubbleColors#themeGradient} fills
+ * with the loop's stops. The tray bubble then draws it through setGradientBackground and never
+ * calls setBubbleBackgroundColor, so {@link #onBubbleGradient} also watches that call: the loop's
+ * stops start the movement, any other list stops it.
  */
 public final class NoteMovingColor {
 
@@ -49,7 +54,29 @@ public final class NoteMovingColor {
         }
     }
 
+    /**
+     * Called by the patch at the start of setGradientBackground of the tray bubble. Our own calls
+     * come back through here and are ignored.
+     */
+    public static void onBubbleGradient(View view, List<?> colors) {
+        try {
+            if (applying || view == null) return;
+            if (isLoopList(colors)) {
+                start(view);
+            } else {
+                stop(view);
+            }
+        } catch (Throwable ignored) {
+            // The bubble keeps the colors it was given.
+        }
+    }
+
     // --- Pure functions -----------------------------------------------------------------
+
+    /** True when [colors] is the loop's stop list, as the theme holds it (alpha FE) or the server sends it (FF). */
+    static boolean isLoopList(List<?> colors) {
+        return NoteColorMath.sameRgb(colors, STOPS);
+    }
 
     /** The color at [phase] of the loop, 0 up to but not including 1. */
     static int colorAt(float phase) {
