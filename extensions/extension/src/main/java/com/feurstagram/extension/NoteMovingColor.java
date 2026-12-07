@@ -3,6 +3,8 @@ package com.feurstagram.extension;
 import android.view.View;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.WeakHashMap;
 
 /**
@@ -22,6 +24,8 @@ public final class NoteMovingColor {
     static final int[] STOPS = {0xFF00E5FF, 0xFF2979FF, 0xFF8E2DE2, 0xFFFF4FD8};
     static final long PERIOD_MS = 9000L;
     static final long FRAME_MS = 40L;
+    /** The tray bubble is a gradient that is rebuilt each step, which costs more. */
+    static final long GRADIENT_FRAME_MS = 70L;
 
     private static final WeakHashMap<View, Flow> FLOWS = new WeakHashMap<>();
     private static boolean applying;
@@ -54,6 +58,15 @@ public final class NoteMovingColor {
         int from = (int) Math.floor(scaled) % STOPS.length;
         float fraction = scaled - (float) Math.floor(scaled);
         return mix(STOPS[from], STOPS[(from + 1) % STOPS.length], fraction);
+    }
+
+    /** The 4 colors of the moving gradient at [phase]: the loop sampled at 4 even steps. */
+    static int[] gradientAt(float phase) {
+        int[] out = new int[STOPS.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = colorAt(phase + i / (float) out.length);
+        }
+        return out;
     }
 
     static int mix(int a, int b, float t) {
@@ -93,11 +106,22 @@ public final class NoteMovingColor {
     private static final class Flow implements Runnable, View.OnAttachStateChangeListener {
         private final View view;
         private final Method setter;
+        /** Only the tray bubble has it: the app's own gradient, which flows better than one color. */
+        private final Method gradient;
         boolean wanted = true;
 
         Flow(View view) throws Exception {
             this.view = view;
             this.setter = view.getClass().getMethod("setBubbleBackgroundColor", int.class);
+            Method method = null;
+            if (view.getClass().getSimpleName().equals("NoteBubbleView")) {
+                try {
+                    method = view.getClass().getMethod("setGradientBackground", List.class);
+                } catch (NoSuchMethodException ignored) {
+                    // One color it is.
+                }
+            }
+            this.gradient = method;
         }
 
         @Override
@@ -106,14 +130,20 @@ public final class NoteMovingColor {
             float phase = (android.os.SystemClock.uptimeMillis() % PERIOD_MS) / (float) PERIOD_MS;
             applying = true;
             try {
-                setter.invoke(view, colorAt(phase));
+                if (gradient != null) {
+                    List<Integer> colors = new ArrayList<>();
+                    for (int c : gradientAt(phase)) colors.add(c);
+                    gradient.invoke(view, colors);
+                } else {
+                    setter.invoke(view, colorAt(phase));
+                }
             } catch (Throwable t) {
                 wanted = false;
                 return;
             } finally {
                 applying = false;
             }
-            view.postDelayed(this, FRAME_MS);
+            view.postDelayed(this, gradient != null ? GRADIENT_FRAME_MS : FRAME_MS);
         }
 
         @Override

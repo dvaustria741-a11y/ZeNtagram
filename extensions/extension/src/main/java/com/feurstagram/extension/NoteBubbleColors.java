@@ -114,11 +114,13 @@ public final class NoteBubbleColors {
     public static List themeGradient(String background, List stock) {
         try {
             int[] combo = comboForHex(background);
+            boolean moving = combo == null && isMovingHex(background);
+            if (moving) combo = NoteMovingColor.STOPS;
             if (combo == null) return stock;
 
             boolean ours = isMarked(stock);
             if (stock != null && stock.size() >= 2 && !ours) {
-                countServerList();
+                if (!moving) countServerList();
                 return stock;
             }
             if (paintsHere()) {
@@ -175,6 +177,11 @@ public final class NoteBubbleColors {
     }
 
     // --- Pure functions -----------------------------------------------------------------
+
+    /** True when [background] is the moving color's swatch. It is a gradient on every screen but moves only in the old ones. */
+    static boolean isMovingHex(String background) {
+        return parseArgb(background) == (NoteMovingColor.SWATCH & 0xFFFFFFFFL);
+    }
 
     /** The combined color whose first color is the hex [background], or null. */
     static int[] comboForHex(String background) {
