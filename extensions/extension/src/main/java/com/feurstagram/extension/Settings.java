@@ -967,17 +967,9 @@ public final class Settings {
     }
 
     private static void buildNoteStyleOptions(Context context, LinearLayout group) {
-        LinearLayout fontRow = makeRow(context, group, "Notes font", NoteStyleOverride.fontLabel());
-        fontRow.setOnClickListener(v -> NoteStyleOverride.pickFont(context,
-                () -> setSupportText(fontRow, NoteStyleOverride.fontLabel())));
-
         LinearLayout colorRow = makeRow(context, group, "Notes text color", NoteStyleOverride.colorLabel());
         colorRow.setOnClickListener(v -> NoteStyleOverride.pickTextColor(context,
                 () -> setSupportText(colorRow, NoteStyleOverride.colorLabel())));
-
-        LinearLayout emojiRow = makeRow(context, group, "Notes emoji", NoteStyleOverride.emojiLabel());
-        emojiRow.setOnClickListener(v -> NoteStyleOverride.pickEmoji(context,
-                () -> setSupportText(emojiRow, NoteStyleOverride.emojiLabel())));
 
         LinearLayout comboRow = makeRow(context, group, "Combined colors", NoteBubbleColors.paintLabel());
         comboRow.setOnClickListener(v -> NoteBubbleColors.pickPaint(context,

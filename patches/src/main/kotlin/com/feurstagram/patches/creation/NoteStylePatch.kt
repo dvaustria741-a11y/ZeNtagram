@@ -17,7 +17,8 @@ import com.feurstagram.patches.shared.Constants.EXTENSION_PACKAGE
 
 // The request that posts a note (CreateInboxTrayItemRequest) writes note_customization from a
 // NoteCustomTheme. The same map is written for every note type, songs included. The method that
-// builds it carries these plain strings (457.0.0.55.73).
+// builds it carries these plain strings (457.0.0.55.73). font_style is not changed here; it only
+// helps to pick this one method out.
 private const val REQUEST = "CreateInboxTrayItemRequest"
 private const val CUSTOMIZATION = "note_customization"
 private const val FONT_KEY = "font_style"
@@ -36,7 +37,7 @@ private const val OVERRIDE = "$EXTENSION_PACKAGE/NoteStyleOverride;"
 // key tables of this build and checked on the dex:
 //   1 background_color_hex, 2 custom_emoji, 3 customization_id,
 //   4 text_color_hex, 5 secondary_text_color_hex
-// The font is written after them: const-string "font_style", then the put.
+// The font is written after them: const-string "font_style", then the put. Only 4 and 5 are hooked.
 private const val THEME_STRINGS = 5
 
 // The whole note_customization block is skipped when the note has no NoteCustomTheme, which is
@@ -46,7 +47,6 @@ private const val THEME_STRINGS = 5
 // NoteCustomTheme built from its only 12-reference-parameter constructor (verified on the dex)
 // with just the activation type set, so the block runs and the style puts have somewhere to go.
 private const val THEME_CTOR_PARAMS = 12
-private const val EMOJI_AT = 1 // zero based
 private const val TEXT_AT = 3
 private const val SECONDARY_AT = 4
 
@@ -58,8 +58,8 @@ private fun Instruction.isPut(): Boolean =
 
 @Suppress("unused")
 val noteStylePatch = bytecodePatch(
-    name = "Note font, text color and emoji",
-    description = "Settings > More tweaks: pick the font, the text color and the emoji of new Notes. " +
+    name = "Note text color",
+    description = "Settings > More tweaks: pick the text color of new Notes. " +
         "Applies to every note type, songs included, with or without a custom bubble color. " +
         "The choice is sent in the post request, so it shows once the note is posted, and only " +
         "if Instagram accepts it.",
@@ -94,18 +94,7 @@ val noteStylePatch = bytecodePatch(
         }
         val insns = method.instructions.toList()
 
-        // 2. The font put: const-string "font_style", then put(builder, value, key).
-        val fontKeyAt = insns.indices.filter { insns[it].string() == FONT_KEY }
-        if (fontKeyAt.size != 1) throw PatchException("Note style: expected 1 \"$FONT_KEY\", found ${fontKeyAt.size}")
-        val fontPut = fontKeyAt.single() + 1
-        val fontCall = insns.getOrNull(fontPut)
-        val keyRegister = (insns[fontKeyAt.single()] as OneRegisterInstruction).registerA
-        if (fontCall == null || !fontCall.isPut() ||
-            (fontCall as FiveRegisterInstruction).registerE != keyRegister
-        ) throw PatchException("Note style: the font put does not follow \"$FONT_KEY\"")
-        val fontValue = (fontCall as FiveRegisterInstruction).registerD
-
-        // 3. The text color puts, found from the string fields read off the NoteCustomTheme.
+        // 2. The text color puts, found from the string fields read off the NoteCustomTheme.
         val themeStrings = insns.indices.filter { i ->
             val field = ((insns[i] as? ReferenceInstruction)?.reference as? FieldReference)
             insns[i].opcode == Opcode.IGET_OBJECT && field != null &&
@@ -125,17 +114,16 @@ val noteStylePatch = bytecodePatch(
             return at to value
         }
 
-        val (emojiPut, emojiValue) = putFor(themeStrings[EMOJI_AT])
         val (textPut, textValue) = putFor(themeStrings[TEXT_AT])
         val (secondaryPut, secondaryValue) = putFor(themeStrings[SECONDARY_AT])
-        if (!(emojiPut < textPut && textPut < secondaryPut && secondaryPut < fontPut)) {
-            throw PatchException("Note style: puts are not in emoji, text, secondary, font order")
+        if (textPut >= secondaryPut) {
+            throw PatchException("Note style: puts are not in text, secondary order")
         }
-        for (register in listOf(fontValue, textValue, secondaryValue, emojiValue)) {
+        for (register in listOf(textValue, secondaryValue)) {
             if (register > 15) throw PatchException("Note style: value register v$register is out of reach")
         }
 
-        // 3b. The theme load that the null check reads, and the constructor the extension calls.
+        // 2b. The theme load that the null check reads, and the constructor the extension calls.
         val themeLoads = insns.indices.filter { i ->
             val field = ((insns[i] as? ReferenceInstruction)?.reference as? FieldReference)
             insns[i].opcode == Opcode.IGET_OBJECT && field != null &&
@@ -166,7 +154,7 @@ val noteStylePatch = bytecodePatch(
             )
         }
 
-        // 4. Edit, last put first so the earlier indices stay valid. Each call takes the value
+        // 3. Edit, last put first so the earlier indices stay valid. Each call takes the value
         // the app was about to send and returns the value to send. No register is added.
         fun hook(at: Int, register: Int, call: String) = method.addInstructions(
             at,
@@ -175,10 +163,8 @@ val noteStylePatch = bytecodePatch(
                 move-result-object v$register
             """,
         )
-        hook(fontPut, fontValue, "font")
         hook(secondaryPut, secondaryValue, "secondaryTextColor")
         hook(textPut, textValue, "textColor")
-        hook(emojiPut, emojiValue, "emoji")
 
         // The theme hook sits before every put, so it goes in last and moves nothing already done.
         method.addInstructions(

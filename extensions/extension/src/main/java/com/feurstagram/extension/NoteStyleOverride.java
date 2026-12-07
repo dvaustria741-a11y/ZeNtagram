@@ -9,28 +9,17 @@ import android.widget.Toast;
 import java.util.Locale;
 
 /**
- * Font, text color and emoji for new Notes.
+ * Text color for new Notes.
  *
- * The note request carries {@code font_style}, {@code text_color_hex},
- * {@code secondary_text_color_hex} and {@code custom_emoji} inside {@code note_customization},
- * for every note type. The patch calls {@link #font}, {@link #textColor},
- * {@link #secondaryTextColor} and {@link #emoji} on the value just before it is written into
- * that request. Nothing here changes the editor preview: the choice shows once the note is
- * posted, and only if the server keeps it.
+ * The note request carries {@code text_color_hex} and {@code secondary_text_color_hex} inside
+ * {@code note_customization}, for every note type. The patch calls {@link #textColor} and
+ * {@link #secondaryTextColor} on the value just before it is written into that request. Nothing
+ * here changes the editor preview: the choice shows once the note is posted, and only if the
+ * server keeps it.
  */
 public final class NoteStyleOverride {
 
-    static final String KEY_FONT = "note_font_style";
     static final String KEY_TEXT_COLOR = "note_text_color";
-    static final String KEY_EMOJI = "note_custom_emoji";
-
-    /** NoteFontStyle values the app itself knows (457.0.0.55.73). The first is "no override". */
-    static final String[] FONT_VALUES = {
-        "", "bubble", "editor", "meme", "modern", "poster", "signature", "standard", "strong", "typewriter",
-    };
-    static final String[] FONT_LABELS = {
-        "Default", "Bubble", "Editor", "Meme", "Modern", "Poster", "Signature", "Standard", "Strong", "Typewriter",
-    };
 
     /** ARGB presets, 0 is "no override". The last entry opens the hex box. */
     static final long[] COLOR_VALUES = {
@@ -54,7 +43,7 @@ public final class NoteStyleOverride {
 
     /**
      * The theme the request is about to read. A note posted with the default bubble has none, and
-     * the request then skips note_customization entirely, so a chosen font, text color or emoji
+     * the request then skips note_customization entirely, so a chosen text color
      * would never be sent. With a style chosen, a theme that has only the activation type takes
      * its place: the request skips the block when that type is null, so it must be set. Without a
      * chosen style, or when the theme cannot be built, the stock value is returned untouched.
@@ -62,19 +51,10 @@ public final class NoteStyleOverride {
     public static Object theme(Object stock) {
         if (stock != null) return stock;
         try {
-            if (!hasStyle(chosenFont(), chosenColor(), chosenEmoji())) return null;
+            if (!hasStyle(chosenColor())) return null;
             return NoteActivation.newTheme(Class.forName(THEME_CLASS), THEME_CTOR_PARAMS, NoteActivation.USER_LED);
         } catch (Throwable t) {
             return null;
-        }
-    }
-
-    public static String font(String stock) {
-        try {
-            String chosen = chosenFont();
-            return chosen.isEmpty() ? stock : chosen;
-        } catch (Throwable t) {
-            return stock;
         }
     }
 
@@ -89,15 +69,6 @@ public final class NoteStyleOverride {
     public static String secondaryTextColor(String stock) {
         try {
             return restyle(stock, chosenColor(), true);
-        } catch (Throwable t) {
-            return stock;
-        }
-    }
-
-    public static String emoji(String stock) {
-        try {
-            String chosen = chosenEmoji();
-            return chosen.isEmpty() ? stock : chosen;
         } catch (Throwable t) {
             return stock;
         }
@@ -119,8 +90,8 @@ public final class NoteStyleOverride {
         return String.format(Locale.US, "#%02X%06X", alpha, rgb);
     }
 
-    static boolean hasStyle(String font, long argb, String emoji) {
-        return (font != null && !font.isEmpty()) || argb != 0L || (emoji != null && !emoji.isEmpty());
+    static boolean hasStyle(long argb) {
+        return argb != 0L;
     }
 
     /** "#RRGGBB" or "RRGGBB" to opaque ARGB, or 0 when it is not a 6 digit hex. */
@@ -136,41 +107,10 @@ public final class NoteStyleOverride {
         }
     }
 
-    static boolean isKnownFont(String value) {
-        for (String known : FONT_VALUES) {
-            if (!known.isEmpty() && known.equals(value)) return true;
-        }
-        return false;
-    }
-
     // --- Stored choice ------------------------------------------------------------------
-
-    static String chosenFont() {
-        String value = Config.getString(KEY_FONT, "");
-        return value != null && isKnownFont(value) ? value : "";
-    }
 
     static long chosenColor() {
         return Config.getLong(KEY_TEXT_COLOR, 0L);
-    }
-
-    /** The stored emoji, checked again on every read, or "" for none. */
-    static String chosenEmoji() {
-        String cleaned = NoteEmoji.clean(Config.getString(KEY_EMOJI, ""));
-        return cleaned == null ? "" : cleaned;
-    }
-
-    static String emojiLabel() {
-        String value = chosenEmoji();
-        return value.isEmpty() ? "Default" : value;
-    }
-
-    static String fontLabel() {
-        String value = chosenFont();
-        for (int i = 0; i < FONT_VALUES.length; i++) {
-            if (FONT_VALUES[i].equals(value)) return FONT_LABELS[i];
-        }
-        return FONT_LABELS[0];
     }
 
     static String colorLabel() {
@@ -183,19 +123,6 @@ public final class NoteStyleOverride {
     }
 
     // --- Pickers, called from Settings --------------------------------------------------
-
-    static void pickFont(Context context, Runnable changed) {
-        String current = chosenFont();
-        int checked = 0;
-        for (int i = 0; i < FONT_VALUES.length; i++) {
-            if (FONT_VALUES[i].equals(current)) checked = i;
-        }
-        NoteMusicDialog.show(context, "Notes font (look is approximate)", FONT_LABELS,
-                NoteFontPreview.faces(), checked, which -> {
-                    Config.putString(KEY_FONT, FONT_VALUES[which]);
-                    changed.run();
-                });
-    }
 
     static void pickTextColor(Context context, Runnable changed) {
         long current = chosenColor();
@@ -212,46 +139,6 @@ public final class NoteStyleOverride {
             Config.putLong(KEY_TEXT_COLOR, COLOR_VALUES[which]);
             changed.run();
         });
-    }
-
-    static void pickEmoji(Context context, Runnable changed) {
-        EditText input = new EditText(context);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        input.setHint("Type or paste one emoji");
-        input.setText(chosenEmoji());
-        input.setTextColor(Settings.ON_SURFACE);
-        input.setHintTextColor(Settings.ON_SURFACE_VARIANT);
-        input.setTextSize(24);
-        new AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Notes emoji")
-                .setView(input)
-                .setNegativeButton("Cancel", null)
-                .setNeutralButton("Default", (dialog, which) -> {
-                    Config.putString(KEY_EMOJI, "");
-                    changed.run();
-                })
-                .setPositiveButton("Save", (dialog, which) -> {
-                    String cleaned = NoteEmoji.clean(input.getText().toString());
-                    if (cleaned == null || !isSingleGrapheme(cleaned)) {
-                        Toast.makeText(context, "Use exactly one emoji", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    Config.putString(KEY_EMOJI, cleaned);
-                    changed.run();
-                })
-                .show();
-    }
-
-    /** One user-perceived character. Accepts the text when the platform cannot tell. */
-    private static boolean isSingleGrapheme(String text) {
-        try {
-            android.icu.text.BreakIterator iterator = android.icu.text.BreakIterator.getCharacterInstance();
-            iterator.setText(text);
-            iterator.first();
-            return iterator.next() == text.length();
-        } catch (Throwable t) {
-            return true;
-        }
     }
 
     private static void askHex(Context context, Runnable changed) {

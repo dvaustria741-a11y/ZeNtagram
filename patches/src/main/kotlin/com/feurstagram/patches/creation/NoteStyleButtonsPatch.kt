@@ -19,9 +19,9 @@ private const val BUTTONS = "$EXTENSION_PACKAGE/NoteStyleButtons;"
 
 @Suppress("unused")
 val noteStyleButtonsPatch = bytecodePatch(
-    name = "Note font and text color buttons",
-    description = "Adds a font button and a text color button next to the palette button on the " +
-        "Notes creation screen. They open the same lists as Settings > More tweaks.",
+    name = "Note text color button",
+    description = "Adds a text color button on the Notes creation screen, mirroring the palette button. " +
+        "It opens the same list as Settings > More tweaks.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
