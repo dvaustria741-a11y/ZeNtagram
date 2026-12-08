@@ -105,7 +105,9 @@ public final class InstantsMusic {
     // Main thread, except chosen which attach() reads on the capture thread.
     private static volatile Object chosen;
     private static volatile String chosenTitle;
-    private static Object session;
+    // The hook runs before the view model's constructor body has filled its fields, so the session is
+    // read from the view model when the button is tapped, never at creation time.
+    private static WeakReference<Object> cameraViewModel = new WeakReference<>(null);
     private static Object sheet;
     private static WeakReference<View> button = new WeakReference<>(null);
     private static WeakReference<TextView> chip = new WeakReference<>(null);
@@ -122,28 +124,31 @@ public final class InstantsMusic {
 
     // --- Called by InstantsGallery's hooks and by the patch ------------------------------
 
-    /** The Instants camera view model was created. Finds the UserSession it holds. */
+    /** The Instants camera view model was created. Only remembers it; its fields are not filled yet. */
     static void onCameraOpened(Object viewModel) {
+        cameraViewModel = new WeakReference<>(viewModel);
+    }
+
+    /** The UserSession held by the camera view model, or null if it has none yet. */
+    private static Object findSession() {
         try {
-            if (viewModel == null) return;
+            Object viewModel = cameraViewModel.get();
+            if (viewModel == null) return null;
             for (Field f : viewModel.getClass().getDeclaredFields()) {
                 if (!f.getType().getName().equals(Build.SESSION_TYPE)) continue;
                 f.setAccessible(true);
                 Object value = f.get(viewModel);
-                if (value != null) {
-                    session = value;
-                    return;
-                }
+                if (value != null) return value;
             }
         } catch (Throwable ignored) {
-            // no session: the button then explains itself on tap
         }
+        return null;
     }
 
     static void onCameraClosed() {
         chosen = null;
         chosenTitle = null;
-        session = null;
+        cameraViewModel = new WeakReference<>(null);
         MAIN.post(() -> {
             dismissSheet();
             detach();
@@ -202,9 +207,13 @@ public final class InstantsMusic {
         view.setPadding(pad, pad, pad, pad);
         view.setImageDrawable(new NoteIcon());
         view.setOnClickListener(v -> openPicker(activity));
-        // One button width further from the edge than the gallery button, so the two sit side by side.
-        FrameLayout.LayoutParams params = InstantsGallery.topBarParams(activity, content);
-        params.setMarginEnd(params.getMarginEnd() + params.width);
+        // The top bar is full (close, title, gallery, grid, avatar), so the button sits on its own row
+        // under it, at the start edge. The offsets are uncalibrated.
+        FrameLayout.LayoutParams bar = InstantsGallery.topBarParams(activity, content);
+        int size = Math.round(BUTTON_DP * density);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.START);
+        params.topMargin = bar.topMargin + Math.round(CHIP_TOP_DP * density);
+        params.setMarginStart(Math.round(12 * density));
         content.addView(view, params);
         button = new WeakReference<>(view);
     }
@@ -248,7 +257,7 @@ public final class InstantsMusic {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         FrameLayout.LayoutParams bar = InstantsGallery.topBarParams(activity, content);
-        params.topMargin = bar.topMargin + Math.round(CHIP_TOP_DP * density);
+        params.topMargin = bar.topMargin + Math.round((CHIP_TOP_DP + 4) * density);
         content.addView(view, params);
         chip = new WeakReference<>(view);
     }
@@ -261,7 +270,7 @@ public final class InstantsMusic {
 
     private static void openPicker(Activity activity) {
         try {
-            Object currentSession = session;
+            Object currentSession = findSession();
             if (currentSession == null) {
                 toast("Music: the Instagram session was not found on this camera");
                 return;
