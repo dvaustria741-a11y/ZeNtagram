@@ -128,6 +128,13 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Fixed
 
+- **Instants music picker** did not open (the browse session id was passed as null, which the picker
+  rejects). It now gets a fresh id, and a failure shows the real cause in the toast and in logcat under
+  `InstantsMusic`. Not compiled or run yet.
+- **Instants video audio**: Instagram composes an Instants video with its audio only when MobileConfig
+  36323715247064465 is true, which it was not on this account, so recorded and picked videos lost their
+  sound. The patch forces that check true. Whether the server and viewer then play the audio is unverified.
+  Not compiled or run yet.
 - **Notes creation screen crashed a moment after opening.** Instagram clones a ConstraintSet from the
   screen's ConstraintLayout, which throws when a child has no id, and the font and text color buttons
   had none. They and the Close Friends View button now get an id. The cause is from a crash trace

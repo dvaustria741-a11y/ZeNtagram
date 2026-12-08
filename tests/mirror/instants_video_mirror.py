@@ -29,6 +29,24 @@ def check(name, ok, detail=""):
     return ok
 
 
+def check_audio_gate(compose):
+    """The audio gate: exactly one call to 03dB.A0R(UserSession)Z in 0hLz, directly followed by move-result."""
+    if not check("class " + COMPOSE, compose is not None, compose[0] if compose else "missing"):
+        return
+    calls = []
+    for m in compose[1].get_methods():
+        if m.get_code() is None:
+            continue
+        body = list(m.get_instructions())
+        for i, ins in enumerate(body):
+            if ins.get_name().startswith("invoke-static") and GATE in ins.get_output().replace(" ", ""):
+                nxt = body[i + 1] if i + 1 < len(body) else None
+                calls.append((m.get_name(), i, nxt.get_name() if nxt else None, nxt.get_output() if nxt else None))
+    check("exactly one audio gate call in " + COMPOSE, len(calls) == 1, calls)
+    check("the gate call is followed by move-result (boolean, not move-result-object)",
+          len(calls) == 1 and calls[0][2] == "move-result", calls)
+
+
 def split_params(descriptor):
     params = descriptor[1:].split(")")[0]
     i = 0
@@ -44,14 +62,22 @@ def split_params(descriptor):
     return out
 
 
+COMPOSE = "LX/0hLz;"
+GATE = "LX/03dB;->A0R(Lcom/instagram/common/session/UserSession;)Z"
+
+
 def main(dex_dir):
     found = None
+    compose = None
     for path in sorted(glob.glob(os.path.join(dex_dir, "classes*.dex")), key=lambda p: (len(p), p)):
         with open(path, "rb") as handle:
             dex = DEX(handle.read())
         for cls in dex.get_classes():
             if cls.get_name() == VIDEO_COROUTINE:
                 found = (os.path.basename(path), cls)
+            if cls.get_name() == COMPOSE:
+                compose = (os.path.basename(path), cls)
+    check_audio_gate(compose)
     if not check("class " + VIDEO_COROUTINE, found is not None, found[0] if found else "missing"):
         return
     ctors = [m for m in found[1].get_methods() if m.get_name() == "<init>"]

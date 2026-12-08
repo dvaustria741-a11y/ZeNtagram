@@ -294,10 +294,11 @@ public final class InstantsMusic {
                 }
             }
             if (factory == null) throw new NoSuchMethodException(Build.PICKER + "." + Build.PICKER_FACTORY);
-            // The String is the media id in the bundle. There is no media yet, so null. Last argument: the
-            // light-mode flag, passed false (dark) because the camera is dark; the app derives it from a
-            // theme check elsewhere.
-            Object fragment = open(factory).invoke(null, entryValue, excluded, productValue, currentSession, null, Boolean.FALSE);
+            // The String is checked for null by the factory (the first run threw on null). Its bundle key is
+            // obfuscated; the fragment's argument list names it browseSessionId, so a fresh id is passed.
+            // Last argument: the light-mode flag, false (dark) because the camera is dark.
+            Object fragment = open(factory).invoke(null, entryValue, excluded, productValue, currentSession,
+                    java.util.UUID.randomUUID().toString(), Boolean.FALSE);
 
             Class<?> delegateClass = Class.forName(Build.PICKER_DELEGATE, false, loader);
             Object delegate = Proxy.newProxyInstance(loader, new Class<?>[] {delegateClass}, new TrackListener());
@@ -331,7 +332,9 @@ public final class InstantsMusic {
             if (show == null) throw new NoSuchMethodException(built.getClass().getName() + "." + Build.SHEET_SHOW);
             sheet = open(show).invoke(built, activity, fragment);
         } catch (Throwable t) {
-            toast("Could not open the music picker: " + t.getClass().getSimpleName());
+            Throwable cause = rootCause(t);
+            android.util.Log.e("InstantsMusic", "open picker failed", cause);
+            toast("Could not open the music picker: " + describe(cause));
         }
     }
 
@@ -391,11 +394,33 @@ public final class InstantsMusic {
             dismissSheet();
             sync(Activities.latest());
         } catch (Throwable t) {
-            toast("Could not use that song: " + t.getClass().getSimpleName());
+            Throwable cause = rootCause(t);
+            android.util.Log.e("InstantsMusic", "use song failed", cause);
+            toast("Could not use that song: " + describe(cause));
         }
     }
 
     // --- Pure helpers -------------------------------------------------------------------
+
+    /** The exception behind reflection wrappers. */
+    static Throwable rootCause(Throwable t) {
+        Throwable current = t;
+        for (int i = 0; i < 8 && current.getCause() != null
+                && (current instanceof java.lang.reflect.InvocationTargetException
+                || current instanceof java.lang.reflect.UndeclaredThrowableException
+                || current instanceof ExceptionInInitializerError); i++) {
+            current = current.getCause();
+        }
+        return current;
+    }
+
+    /** Short text for a toast: the class name and the first part of the message. */
+    static String describe(Throwable t) {
+        String message = t.getMessage();
+        String name = t.getClass().getSimpleName();
+        if (message == null || message.isEmpty()) return name;
+        return name + ": " + (message.length() > 90 ? message.substring(0, 90) + "\u2026" : message);
+    }
 
     /** The chip text: a note, the title, cut to {@code maxChars} with an ellipsis. */
     static String chipLabel(String title, int maxChars) {

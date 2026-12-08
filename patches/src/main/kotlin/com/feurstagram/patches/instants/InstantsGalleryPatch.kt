@@ -28,6 +28,14 @@ private const val BITMAP = "Landroid/graphics/Bitmap;"
 private const val VIDEO_COROUTINE = "Lcom/instagram/quicksnap/camera/domain/QuickSnapCameraViewModel\$onVideoRecorded\$2;"
 private const val FILE = "Ljava/io/File;"
 
+// The coroutine that builds the video composition. It adds the file's audio track only when the file has
+// audio and MobileConfig 36323715247064465 (X.03dB.A0R) is true; on an account where it is false the
+// video is composed without sound, recorded or picked. Read from 457.0.0.55.73.
+private const val COMPOSE_COROUTINE = "LX/0hLz;"
+private const val AUDIO_GATE_OWNER = "LX/03dB;"
+private const val AUDIO_GATE_NAME = "A0R"
+private const val USER_SESSION = "Lcom/instagram/common/session/UserSession;"
+
 /** Declares the picker relay activity that InstantsGallery starts. */
 @Suppress("unused")
 val instantsPickerPatch = resourcePatch(
@@ -105,6 +113,27 @@ val instantsGalleryPatch = bytecodePatch(
                 move-result-object p7
             """,
         )
+
+        // Audio: force the config gate true so the composition keeps the file's audio track.
+        val compose = mutableClassDefBy(COMPOSE_COROUTINE)
+        var gates = 0
+        compose.methods.forEach { method ->
+            val body = method.implementation?.instructions?.toList() ?: return@forEach
+            body.forEachIndexed { index, instruction ->
+                if (instruction.opcode != Opcode.INVOKE_STATIC && instruction.opcode != Opcode.INVOKE_STATIC_RANGE) return@forEachIndexed
+                val ref = (instruction as ReferenceInstruction).reference as? MethodReference ?: return@forEachIndexed
+                if (ref.definingClass != AUDIO_GATE_OWNER || ref.name != AUDIO_GATE_NAME) return@forEachIndexed
+                if (ref.parameterTypes.map { it.toString() } != listOf(USER_SESSION) || ref.returnType != "Z") return@forEachIndexed
+                val result = body.getOrNull(index + 1)
+                if (result == null || result.opcode != Opcode.MOVE_RESULT) {
+                    throw PatchException("The audio gate call is not followed by move-result")
+                }
+                val register = (result as OneRegisterInstruction).registerA
+                method.addInstructions(index + 2, "const/16 v$register, 0x1")
+                gates++
+            }
+        }
+        if (gates != 1) throw PatchException("Expected one audio gate call in $COMPOSE_COROUTINE, found $gates")
 
         // Button lifetime: shown while the camera view model lives. R8 inlined the view
         // model's constructor into the one factory that creates it, so there is no <init>
