@@ -6,6 +6,14 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Added
 
+- **Instants music** (Instants camera, Settings → Instants, on by default). A music-note button next to the
+  gallery button opens Instagram's own music browser (the one Notes shows) in its bottom sheet. The picked
+  song shows as a chip on the camera, tap it to remove. On the next shutter press, photo or video, the
+  patch hands the pending upload to the extension just before it is queued, and the extension sets the song
+  with the app's own setter, so the app writes `music_params` itself. Uses Notes' own picker settings
+  (`MUSIC_NOTES`, `CHOOSE_MUSIC_ON_NOTES`). Unverified: whether the server accepts music on an instant and
+  whether the Instants viewer plays or shows it. Needs the Instants gallery patch. Not compiled or run yet.
+
 - **Hidden accounts** (Feed). Add usernames and their posts leave the home feed on the next refresh. Each
   signed-in account keeps its own list: the patch hands the session of Home's cache source to the
   extension, and names added before an account was seen go to the first account seen. **Keep hidden

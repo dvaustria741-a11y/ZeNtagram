@@ -88,6 +88,7 @@ public final class InstantsGallery {
 
     /** Called when the Instants camera view model is created. */
     public static void onCameraOpened(Object viewModel) {
+        InstantsMusic.onCameraOpened(viewModel);
         MAIN.post(() -> {
             cameraOpen = true;
             try {
@@ -104,6 +105,7 @@ public final class InstantsGallery {
 
     /** Called when the Instants camera view model is cleared. */
     public static void onCameraClosed() {
+        InstantsMusic.onCameraClosed();
         MAIN.post(() -> {
             cameraOpen = false;
             synchronized (LOCK) {
@@ -332,10 +334,12 @@ public final class InstantsGallery {
             // Not detachAll(): that would also remove the saver button synced just above.
             detach();
             detachOverlay();
+            InstantsMusic.sync(null);
             return;
         }
         attach(activity);
         syncOverlay(activity);
+        InstantsMusic.sync(activity);
     }
 
     private static void attach(Activity activity) {
@@ -451,6 +455,7 @@ public final class InstantsGallery {
 
     private static void detachAll() {
         InstantsSaver.detach();
+        InstantsMusic.detach();
         detach();
         detachOverlay();
     }

@@ -1056,6 +1056,10 @@ public final class Settings {
         addRow(context, links, "Open links in external browser", "open_links_externally", ExternalBrowser.isEnabled());
         sealGroup(context, links);
 
+        LinearLayout instants = addSection(context, column, "Instants");
+        addRow(context, instants, "Music button on the camera", InstantsMusic.KEY, InstantsMusic.isEnabled());
+        sealGroup(context, instants);
+
         LinearLayout probe = addSection(context, column, "Instants probe");
         addRow(context, probe, "Record response structure", "instants_probe", InstantsProbe.isEnabled());
         sealGroup(context, probe);
@@ -1823,6 +1827,9 @@ public final class Settings {
         }
         if (key.equals("allow_screenshots")) {
             return "Remove Instagram's screenshot and screen-recording block in chats, stories and other protected screens. Applies after the restart.";
+        }
+        if (key.equals(InstantsMusic.KEY)) {
+            return "Adds a music button to the Instants camera. Pick a song from Instagram's own catalog and it is sent with the next instant. Not tested on a device; whether the server and the viewer accept music on an instant is unverified.";
         }
         if (key.equals("instants_probe")) {
             return "While on, saves the shape of Instagram's responses (keys and link hosts only, no names, messages or tokens) to a text file in Downloads. Turn it on, view some instants, turn it off, then send the file.";
