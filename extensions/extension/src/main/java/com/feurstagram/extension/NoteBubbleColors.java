@@ -258,4 +258,89 @@ public final class NoteBubbleColors {
         }
         return -1L;
     }
+
+    // --- Customization ID mapping (non-local gradient path) ---------------------
+
+    /**
+     * Config key for the combo-color-to-customization-id map.
+     * Format: "hexColor1:id1,hexColor2:id2,...".
+     * Written by recordComboId() when NoteThemeProbe sees a server theme whose background
+     * matches a COMBO first color. Read by customizationId() at POST time.
+     */
+    static final String KEY_COMBO_IDS = "note_combo_ids";
+
+    /**
+     * Returns the server-side customization_id for the combo color whose first color is [hex],
+     * when NoteThemeProbe has seen and stored one. Returns null when no mapping is known.
+     *
+     * Once a mapping exists, the next note posted with that combo color will carry the real
+     * server id. The server then resolves the full gradient theme — including
+     * background_color_gradient_hexes — and returns it to every client, including stock
+     * Instagram, making the gradient visible to recipients without ZeNtagram.
+     */
+    public static String customizationId(String hex) {
+        try {
+            if (comboForHex(hex) == null) return null;
+            String map = Config.getString(KEY_COMBO_IDS, "");
+            if (map.isEmpty()) return null;
+            for (String entry : map.split(",")) {
+                String[] parts = entry.split(":", 2);
+                if (parts.length == 2 && parts[0].equals(hex)) return parts[1];
+            }
+            return null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * Called by NoteThemeProbe when it observes a server theme. When [background] is the
+     * first color of a COMBO and [id] is non-null, persists the mapping so injectCustomizationId
+     * can use it on the next post with this combo color. Silently updates stale mappings.
+     * Never throws.
+     */
+    public static void recordComboId(String background, String id) {
+        try {
+            if (background == null || id == null || id.isEmpty()) return;
+            if (comboForHex(background) == null) return;
+            String existing = Config.getString(KEY_COMBO_IDS, "");
+            if (!existing.isEmpty()) {
+                for (String entry : existing.split(",")) {
+                    String[] parts = entry.split(":", 2);
+                    if (parts.length == 2 && parts[0].equals(background)) {
+                        if (parts[1].equals(id)) return;
+                        Config.putString(KEY_COMBO_IDS, existing.replace(entry, background + ":" + id));
+                        return;
+                    }
+                }
+            }
+            Config.putString(KEY_COMBO_IDS,
+                existing.isEmpty() ? background + ":" + id : existing + "," + background + ":" + id);
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * Injects customization_id into the note creation request using the probe-collected mapping.
+     *
+     * Called by NoteComboColorPatch immediately after gradient(), with the same registers:
+     *   builder      — the request builder instance (LX/01dp at build time)
+     *   backgroundHex — the background_color_hex just written to the request
+     *   putMethodName — the obfuscated static put method name on the builder (e.g. "A00")
+     *
+     * Uses reflection on the builder class so the patch does not hard-code the obfuscated
+     * method name. The put method signature is (builderClass, Object, String) -> V, static.
+     * Does nothing — and never throws — when no mapping is known for this hex.
+     */
+    public static void injectCustomizationId(Object builder, String backgroundHex, String putMethodName) {
+        try {
+            String id = customizationId(backgroundHex);
+            if (id == null || builder == null || putMethodName == null) return;
+            java.lang.reflect.Method put = builder.getClass().getMethod(
+                putMethodName, builder.getClass(), Object.class, String.class);
+            put.setAccessible(true);
+            put.invoke(null, builder, id, "customization_id");
+        } catch (Throwable ignored) {
+            // The note is posted without customization_id; gradient hexes path still runs.
+        }
+    }
 }

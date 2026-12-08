@@ -60,6 +60,9 @@ public final class NoteThemeProbe {
                               String secondary, String stroke, String text, List<?> list) {
         try {
             if (NoteBubbleColors.isMarked(list)) return;
+            // Auto-map background hex to customization_id for combo colors.
+            // Runs before the interesting() filter so plain-looking themes are caught too.
+            NoteBubbleColors.recordComboId(background, id);
             String effectText = enumText(effect);
             if (!NoteThemeLine.interesting(id, effectText, stroke, attribution != null, list)) {
                 PLAIN.incrementAndGet();
@@ -216,3 +219,4 @@ public final class NoteThemeProbe {
                 TypedValue.COMPLEX_UNIT_DIP, value, context.getResources().getDisplayMetrics()));
     }
 }
+
