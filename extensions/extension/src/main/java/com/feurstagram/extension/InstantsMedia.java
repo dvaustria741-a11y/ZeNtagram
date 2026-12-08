@@ -99,6 +99,53 @@ final class InstantsMedia {
         }
     }
 
+    /** One video address Instagram's player asked for while an Instants screen was open. */
+    static final class VideoSource {
+        final String url;
+        final long notedAt;
+
+        VideoSource(String url, long notedAt) {
+            this.url = url;
+            this.notedAt = notedAt;
+        }
+    }
+
+    private static final int MAX_VIDEOS = 8;
+    private static final LinkedList<VideoSource> VIDEOS = new LinkedList<>();
+
+    /**
+     * Notes the address of a video request. The body is not copied: the player reads videos in
+     * ranges, so the saver downloads the whole file itself later. Never throws.
+     */
+    static void noteVideo(URI uri, int status) {
+        try {
+            if ((status != 200 && status != 206) || uri == null || !InstantsGallery.isInstantsOpen()) return;
+            if (!isVideoServer(uri.getHost()) || !isVideoPath(uri.getPath())) return;
+            String url = withoutRange(uri.toString());
+            String key = uri.getPath();
+            synchronized (LOCK) {
+                for (int i = 0; i < VIDEOS.size(); i++) {
+                    if (key.equals(pathOf(VIDEOS.get(i).url))) {
+                        VIDEOS.remove(i);
+                        break;
+                    }
+                }
+                VIDEOS.addFirst(new VideoSource(url, System.currentTimeMillis()));
+                while (VIDEOS.size() > MAX_VIDEOS) VIDEOS.removeLast();
+            }
+            android.util.Log.i("InstantsMedia", "video noted host=" + uri.getHost() + " path=" + key);
+        } catch (Throwable ignored) {
+            // noting videos must never touch the response
+        }
+    }
+
+    /** The noted video addresses, newest first. */
+    static List<VideoSource> recentVideos() {
+        synchronized (LOCK) {
+            return new ArrayList<>(VIDEOS);
+        }
+    }
+
     /** The kept images, newest first. */
     static List<Item> recent() {
         synchronized (LOCK) {
@@ -134,6 +181,39 @@ final class InstantsMedia {
     /** Instagram's image servers: {@code *.fbcdn.net}. */
     static boolean isImageServer(String host) {
         return host != null && host.endsWith(".fbcdn.net");
+    }
+
+    /** Hosts that serve Instagram videos: the picture servers and {@code *.cdninstagram.com}. Unverified for Instants. */
+    static boolean isVideoServer(String host) {
+        return host != null && (host.endsWith(".fbcdn.net") || host.endsWith(".cdninstagram.com"));
+    }
+
+    static boolean isVideoPath(String path) {
+        return path != null && path.toLowerCase(Locale.ROOT).endsWith(".mp4");
+    }
+
+    /** Drops the byte-range query parameters so the whole file is requested. Pure. */
+    static String withoutRange(String url) {
+        int q = url.indexOf('?');
+        if (q < 0) return url;
+        StringBuilder out = new StringBuilder(url.substring(0, q));
+        char separator = '?';
+        for (String part : url.substring(q + 1).split("&")) {
+            if (part.isEmpty()) continue;
+            String name = part.contains("=") ? part.substring(0, part.indexOf('=')) : part;
+            if (name.equals("bytestart") || name.equals("byteend")) continue;
+            out.append(separator).append(part);
+            separator = '&';
+        }
+        return out.toString();
+    }
+
+    private static String pathOf(String url) {
+        try {
+            return URI.create(url).getPath();
+        } catch (IllegalArgumentException e) {
+            return "";
+        }
     }
 
     /** The file extension of a CDN path when it is a picture type, else null. */

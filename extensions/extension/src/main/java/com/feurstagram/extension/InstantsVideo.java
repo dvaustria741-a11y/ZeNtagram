@@ -156,7 +156,7 @@ final class InstantsVideo {
         }
     }
 
-    private static boolean hasVideoTrack(File file) {
+    static boolean hasVideoTrack(File file) {
         MediaExtractor extractor = new MediaExtractor();
         try {
             extractor.setDataSource(file.getPath());

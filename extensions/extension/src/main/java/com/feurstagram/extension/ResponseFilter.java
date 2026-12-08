@@ -32,6 +32,7 @@ public final class ResponseFilter {
         boolean followList = status >= 200 && status < 300 && FollowLists.isList(uri);
         boolean probe = status >= 200 && status < 300 && InstantsProbe.wants(uri);
         boolean media = InstantsMedia.wants(uri, status);
+        InstantsMedia.noteVideo(uri, status);
         boolean dmThread = status >= 200 && status < 300 && DmGhostCache.isThread(uri);
         if (hide || capture || openedReel || followList || probe || media || dmThread || DebugBridge.isNetworkTraceEnabled()) {
             State state = new State(uri, status, hide);

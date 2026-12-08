@@ -127,6 +127,7 @@ All notable changes to Feurstagram should be documented in this file.
   stored flags. The Quoicouview card and "What's new" now follow the launch directly.
 
 ### Fixed
+- Instants save button: videos are now saved too. The saver notes the video address the player asks for, downloads the whole file and saves it to Movies/Feurstagram. Before, it only matched still pictures and never finished on a video. Not compiled or run yet.
 - Instants gallery video: the crop used the camera preview's offset, which shifted the video up and left a black bar. Gallery videos now get a centred crop. Not compiled or run yet.
 - Instants video: the viewer player starts muted in stock Instagram; a new setting starts Instants videos with sound on this phone only, and the picker now says whether the chosen video has an audio track. Not compiled or run yet.
 

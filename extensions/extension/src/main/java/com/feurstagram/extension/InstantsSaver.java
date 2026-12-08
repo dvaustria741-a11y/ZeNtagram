@@ -28,7 +28,12 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
+import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.ref.WeakReference;
@@ -103,6 +108,12 @@ final class InstantsSaver {
             new Thread(() -> {
                 List<InstantsMedia.Item> candidates = new ArrayList<>(InstantsMedia.recent());
                 candidates.addAll(InstantsCache.scan(app));
+                List<InstantsMedia.VideoSource> videos = InstantsMedia.recentVideos();
+                if (candidates.isEmpty() && !videos.isEmpty()) {
+                    bitmap.recycle();
+                    saveVideo(app, videos);
+                    return;
+                }
                 if (candidates.isEmpty()) {
                     MAIN.post(() -> {
                         toast(app, "No original found, saving a screen copy");
@@ -112,6 +123,14 @@ final class InstantsSaver {
                 }
                 List<InstantsMatcher.Scored> ranked = InstantsMatcher.rank(bitmap, candidates);
                 bitmap.recycle();
+                // A video asked for after the best matching picture was kept is the one on screen,
+                // the picture then being its still frame or a neighbour.
+                boolean videoIsNewer = !videos.isEmpty() && (ranked.isEmpty()
+                        || videos.get(0).notedAt > ranked.get(0).item.capturedAt);
+                if (videoIsNewer) {
+                    saveVideo(app, videos);
+                    return;
+                }
                 MAIN.post(() -> {
                     if (InstantsMatcher.isConfident(ranked)) {
                         saveOriginal(app, ranked.get(0).item);
@@ -186,6 +205,96 @@ final class InstantsSaver {
             return BitmapFactory.decodeFile(item.file.getPath(), options);
         } catch (Throwable t) {
             return null;
+        }
+    }
+
+    /** Downloads the newest noted video address that really is a video and saves it to Movies/Feurstagram. */
+    private static void saveVideo(Context context, List<InstantsMedia.VideoSource> sources) {
+        if (Build.VERSION.SDK_INT < 29) {
+            MAIN.post(() -> toast(context, "Saving instants needs Android 10 or newer"));
+            return;
+        }
+        MAIN.post(() -> toast(context, "Saving the video…"));
+        String failure = "no video address was noted";
+        File downloaded = null;
+        for (int i = 0; i < Math.min(sources.size(), 4) && downloaded == null; i++) {
+            try {
+                downloaded = download(context, sources.get(i).url);
+            } catch (IOException e) {
+                failure = e.getMessage();
+            }
+        }
+        if (downloaded == null) {
+            String reason = failure;
+            MAIN.post(() -> toast(context, "Could not download the video: " + reason));
+            return;
+        }
+        boolean saved = false;
+        try {
+            ContentResolver resolver = context.getContentResolver();
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Video.Media.DISPLAY_NAME, fileName(System.currentTimeMillis(), "mp4"));
+            values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+            values.put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/" + FOLDER);
+            values.put(MediaStore.Video.Media.IS_PENDING, 1);
+            Uri uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values);
+            if (uri != null) {
+                try (InputStream in = new FileInputStream(downloaded);
+                     OutputStream out = resolver.openOutputStream(uri)) {
+                    if (out != null) {
+                        byte[] buffer = new byte[64 * 1024];
+                        int n;
+                        while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                        saved = true;
+                    }
+                }
+                if (saved) {
+                    values.clear();
+                    values.put(MediaStore.Video.Media.IS_PENDING, 0);
+                    resolver.update(uri, values, null, null);
+                } else {
+                    resolver.delete(uri, null, null);
+                }
+            }
+        } catch (Throwable ignored) {
+            saved = false;
+        } finally {
+            downloaded.delete();
+        }
+        boolean ok = saved;
+        MAIN.post(() -> toast(context, ok ? "Saved video to Movies/" + FOLDER : "Could not save the video"));
+    }
+
+    private static final long MAX_VIDEO_BYTES = 300L * 1024 * 1024;
+
+    /** Fetches {@code address} completely into the cache and checks that it holds a video track. */
+    private static File download(Context context, String address) throws IOException {
+        File directory = new File(context.getCacheDir(), InstantsMedia.DIRECTORY);
+        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("no cache folder");
+        File file = new File(directory, "video-" + System.currentTimeMillis() + ".mp4");
+        HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
+        try {
+            connection.setConnectTimeout(15_000);
+            connection.setReadTimeout(30_000);
+            int code = connection.getResponseCode();
+            if (code != 200) throw new IOException("HTTP " + code);
+            long total = 0;
+            try (InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(file)) {
+                byte[] buffer = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buffer)) > 0) {
+                    total += n;
+                    if (total > MAX_VIDEO_BYTES) throw new IOException("file too large");
+                    out.write(buffer, 0, n);
+                }
+            }
+            if (total == 0 || !InstantsVideo.hasVideoTrack(file)) throw new IOException("not a playable video");
+            return file;
+        } catch (IOException e) {
+            file.delete();
+            throw e;
+        } finally {
+            connection.disconnect();
         }
     }
 
