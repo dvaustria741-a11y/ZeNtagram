@@ -736,6 +736,10 @@ public final class Settings {
         addSectionRow(context, app, "user_unfollow", "Not following back", FollowLists.summary(),
                 () -> pages.open("Not following back", "People you follow who do not follow you back.",
                         FollowLists::build));
+        addSectionRow(context, app, "shield", "DM ghost inbox", DmGhostCache.summary(),
+                () -> pages.open("DM ghost inbox",
+                        "Messages unsent to you, found when you open a thread." + (DmGhostCache.isEnabled() ? "" : " Enable ghost mode \u2192 Cache deleted messages first."),
+                        DmGhostCache::buildGhostInbox));
         addSectionRow(context, app, "shield", "Privacy", privacySummary(),
                 () -> pages.open("Privacy", "What Instagram learns about how you use it.",
                         Settings::buildPrivacy));
@@ -1045,6 +1049,7 @@ public final class Settings {
         addRow(context, ghost, "Hide DM read receipts", "ghost_dm_seen", Config.getBlocked("ghost_dm_seen", false));
         addRow(context, ghost, "Hide typing indicator", "ghost_typing", Config.getBlocked("ghost_typing", false));
         addRow(context, ghost, "Hide story views", "ghost_story_views", Config.getBlocked("ghost_story_views", false));
+        addRow(context, ghost, "Cache deleted messages", DmGhostCache.KEY_ENABLED, DmGhostCache.isEnabled());
         sealGroup(context, ghost);
 
         LinearLayout screenshots = addSection(context, column, "Screenshots");
@@ -1082,6 +1087,7 @@ public final class Settings {
         if (Config.isFakeLocationEnabled()) {
             base += ", location spoofed";
         }
+        if (DmGhostCache.isEnabled()) base += ", dm cache on";
         return base;
     }
 
@@ -1837,6 +1843,10 @@ public final class Settings {
         }
         if (key.equals("instants_probe")) {
             return "While on, saves the shape of Instagram's responses (keys and link hosts only, no names, messages or tokens) to a text file in Downloads. Turn it on, view some instants, turn it off, then send the file.";
+        }
+        if (key.equals(DmGhostCache.KEY_ENABLED)) {
+            return "Watch incoming thread responses for deleted messages. Only messages you open "
+                    + "in a thread after enabling this are tracked.";
         }
         if (key.equals("ghost_typing")) return "People don't see \u201ctyping\u2026\u201d while you write to them.";
         if (key.equals("ghost_story_views")) {
