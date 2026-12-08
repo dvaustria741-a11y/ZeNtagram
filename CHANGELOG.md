@@ -127,6 +127,7 @@ All notable changes to Feurstagram should be documented in this file.
   stored flags. The Quoicouview card and "What's new" now follow the launch directly.
 
 ### Fixed
+- Instants video: the viewer player starts muted in stock Instagram; a new setting starts Instants videos with sound on this phone only, and the picker now says whether the chosen video has an audio track. Not compiled or run yet.
 
 - **Instants music picker** did not open (the browse session id was passed as null, which the picker
   rejects). It now gets a fresh id, and a failure shows the real cause in the toast and in logcat under

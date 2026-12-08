@@ -87,9 +87,9 @@ public final class InstantsPickerActivity extends Activity {
                 main.post(() -> {
                     if (result != null) {
                         InstantsVideo.arm(result);
-                        Toast.makeText(app, mute
-                                ? "Video ready, without sound. Hold the shutter to send it."
-                                : "Video ready. Hold the shutter to send it.", Toast.LENGTH_LONG).show();
+                        boolean audio = InstantsVideo.hasAudioTrack(result);
+                        Toast.makeText(app, (audio ? "Video ready, with sound." : "Video ready, but it has no audio track.")
+                                + " Hold the shutter to send it.", Toast.LENGTH_LONG).show();
                     } else {
                         Toast.makeText(app, message, Toast.LENGTH_LONG).show();
                     }

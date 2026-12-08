@@ -29,6 +29,16 @@ import java.nio.ByteBuffer;
 final class InstantsVideo {
 
     static final String KEY_MUTE = "instants_video_mute";
+    static final String KEY_UNMUTED_VIEWER = "instants_unmuted_viewer";
+
+    /** Instagram creates the Instants video player muted. This is false when the setting asks for sound. */
+    static boolean viewerStartsMuted(boolean stock) {
+        try {
+            return stock && !Config.getBlocked(KEY_UNMUTED_VIEWER, true);
+        } catch (Throwable t) {
+            return stock;
+        }
+    }
 
     private static final Object LOCK = new Object();
     private static File pending;
@@ -114,6 +124,23 @@ final class InstantsVideo {
         }
         copy.delete();
         return silent;
+    }
+
+    /** True if the file has at least one audio track. */
+    static boolean hasAudioTrack(File file) {
+        MediaExtractor extractor = new MediaExtractor();
+        try {
+            extractor.setDataSource(file.getPath());
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                String mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) return true;
+            }
+            return false;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        } finally {
+            extractor.release();
+        }
     }
 
     private static boolean hasVideoTrack(File file) {

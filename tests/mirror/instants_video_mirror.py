@@ -47,6 +47,31 @@ def check_audio_gate(compose):
           len(calls) == 1 and calls[0][2] == "move-result", calls)
 
 
+def check_muted_default(dex_dir):
+    """The viewer player state factory: exactly one call to 000H.A1G(Object,Object)Z in 0nxY, then move-result."""
+    calls = []
+    present = False
+    for path in sorted(glob.glob(os.path.join(dex_dir, "classes*.dex")), key=lambda p: (len(p), p)):
+        with open(path, "rb") as handle:
+            dex = DEX(handle.read())
+        for cls in dex.get_classes():
+            if cls.get_name() != "LX/0nxY;":
+                continue
+            present = True
+            for m in cls.get_methods():
+                if m.get_code() is None:
+                    continue
+                body = list(m.get_instructions())
+                for i, ins in enumerate(body):
+                    if ins.get_name().startswith("invoke-static") and \
+                            "LX/000H;->A1G(Ljava/lang/Object;Ljava/lang/Object;)Z" in ins.get_output().replace(" ", ""):
+                        nxt = body[i + 1] if i + 1 < len(body) else None
+                        calls.append((m.get_name(), i, nxt.get_name() if nxt else None, nxt.get_output() if nxt else None))
+    check("class LX/0nxY;", present)
+    check("exactly one muted default call in LX/0nxY;", len(calls) == 1, calls)
+    check("the muted default call is followed by move-result", len(calls) == 1 and calls[0][2] == "move-result", calls)
+
+
 def split_params(descriptor):
     params = descriptor[1:].split(")")[0]
     i = 0
@@ -78,6 +103,7 @@ def main(dex_dir):
             if cls.get_name() == COMPOSE:
                 compose = (os.path.basename(path), cls)
     check_audio_gate(compose)
+    check_muted_default(dex_dir)
     if not check("class " + VIDEO_COROUTINE, found is not None, found[0] if found else "missing"):
         return
     ctors = [m for m in found[1].get_methods() if m.get_name() == "<init>"]

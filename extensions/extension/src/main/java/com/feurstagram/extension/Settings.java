@@ -1068,6 +1068,8 @@ public final class Settings {
         LinearLayout instants = addSection(context, column, "Instants");
         addRow(context, instants, "Music button on the camera", InstantsMusic.KEY, InstantsMusic.isEnabled());
         addRow(context, instants, "Mute gallery videos", InstantsVideo.KEY_MUTE, InstantsVideo.muteEnabled());
+        addRow(context, instants, "Play Instants videos with sound", InstantsVideo.KEY_UNMUTED_VIEWER,
+                InstantsVideo.viewerStartsMuted(true) == false);
         sealGroup(context, instants);
 
         LinearLayout probe = addSection(context, column, "Instants probe");
@@ -1838,6 +1840,9 @@ public final class Settings {
         }
         if (key.equals("allow_screenshots")) {
             return "Remove Instagram's screenshot and screen-recording block in chats, stories and other protected screens. Applies after the restart.";
+        }
+        if (key.equals(InstantsVideo.KEY_UNMUTED_VIEWER)) {
+            return "Instagram starts every Instants video muted. This starts them with sound on this phone only. Other people still see their own default.";
         }
         if (key.equals(InstantsVideo.KEY_MUTE)) {
             return "When you pick a video with the gallery button, remove its sound before it is sent. Off keeps the original audio.";

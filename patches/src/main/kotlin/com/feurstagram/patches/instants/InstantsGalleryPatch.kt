@@ -36,6 +36,12 @@ private const val AUDIO_GATE_OWNER = "LX/03dB;"
 private const val AUDIO_GATE_NAME = "A0R"
 private const val USER_SESSION = "Lcom/instagram/common/session/UserSession;"
 
+// The factory of the Instants video player state creates it with muted = X.000H.A1G(context, session),
+// a helper that always returns true. Read from 457.0.0.55.73.
+private const val PLAYER_STATE_FACTORY = "LX/0nxY;"
+private const val MUTED_DEFAULT_OWNER = "LX/000H;"
+private const val MUTED_DEFAULT_NAME = "A1G"
+
 /** Declares the picker relay activity that InstantsGallery starts. */
 @Suppress("unused")
 val instantsPickerPatch = resourcePatch(
@@ -134,6 +140,31 @@ val instantsGalleryPatch = bytecodePatch(
             }
         }
         if (gates != 1) throw PatchException("Expected one audio gate call in $COMPOSE_COROUTINE, found $gates")
+
+        // Viewer sound: the player starts muted; let the extension decide on this phone.
+        val factoryClass = mutableClassDefBy(PLAYER_STATE_FACTORY)
+        var mutedSites = 0
+        factoryClass.methods.forEach { method ->
+            val body = method.implementation?.instructions?.toList() ?: return@forEach
+            body.forEachIndexed { index, instruction ->
+                if (instruction.opcode != Opcode.INVOKE_STATIC && instruction.opcode != Opcode.INVOKE_STATIC_RANGE) return@forEachIndexed
+                val ref = (instruction as ReferenceInstruction).reference as? MethodReference ?: return@forEachIndexed
+                if (ref.definingClass != MUTED_DEFAULT_OWNER || ref.name != MUTED_DEFAULT_NAME) return@forEachIndexed
+                if (ref.parameterTypes.map { it.toString() } != listOf("Ljava/lang/Object;", "Ljava/lang/Object;") || ref.returnType != "Z") return@forEachIndexed
+                val result = body.getOrNull(index + 1)
+                if (result == null || result.opcode != Opcode.MOVE_RESULT) throw PatchException("The muted default call is not followed by move-result")
+                val register = (result as OneRegisterInstruction).registerA
+                method.addInstructions(
+                    index + 2,
+                    """
+                        invoke-static/range { v$register .. v$register }, $GALLERY->viewerStartsMuted(Z)Z
+                        move-result v$register
+                    """,
+                )
+                mutedSites++
+            }
+        }
+        if (mutedSites != 1) throw PatchException("Expected one muted default call in $PLAYER_STATE_FACTORY, found $mutedSites")
 
         // Button lifetime: shown while the camera view model lives. R8 inlined the view
         // model's constructor into the one factory that creates it, so there is no <init>

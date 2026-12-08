@@ -111,6 +111,11 @@ public final class InstantsGallery {
         return InstantsVideo.takePending(recorded);
     }
 
+    /** Injected where the Instants video player's muted state is created; stock is always true. */
+    public static boolean viewerStartsMuted(boolean stock) {
+        return InstantsVideo.viewerStartsMuted(stock);
+    }
+
     /** Called when the Instants camera view model is cleared. */
     public static void onCameraClosed() {
         InstantsMusic.onCameraClosed();
