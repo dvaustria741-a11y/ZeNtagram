@@ -2,9 +2,6 @@ package com.feurstagram.extension;
 
 import android.content.Context;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
@@ -26,12 +23,6 @@ import java.util.Locale;
  * color list, so {@link #themeGradient} fills that list in when a theme is built with a combined
  * color's first color and no list of its own. A Settings choice turns that off, to see what the
  * server itself delivers.
- *
- * {@link #injectGradientIntoJson} is the server-side path: it intercepts the finished
- * note_customization JSON string before it hits the wire and injects background_gradient_colors
- * as a JSON array. The server may store and return it to recipients; whether it does is unknown
- * until tested on a second account. The existing {@link #gradient} builder-reflection path is
- * kept as a fallback for builds where the JSON string hook cannot be resolved.
  */
 public final class NoteBubbleColors {
 
@@ -107,66 +98,6 @@ public final class NoteBubbleColors {
             }
         } catch (Throwable ignored) {
             // The note is posted with its first color only.
-        }
-    }
-
-    /**
-     * Server-side gradient injection — JSON string interception path.
-     *
-     * Called by NoteGradientPatch at every return site of the method that serializes
-     * note_customization to a JSON string, before that string reaches the POST body.
-     *
-     * Reads background_color_hex from the JSON itself to decide whether to inject.
-     * If the hex is the first color of a COMBO, injects background_gradient_colors as a
-     * JSON array of the combo's hex strings.
-     *
-     * Skips injection when:
-     *   - The JSON already carries a server-provided gradient (non-marked, length >= 2).
-     *     Counts the server list for the Settings display and returns the JSON unchanged.
-     *   - The hex is not a combo color.
-     *   - Parsing fails for any reason (returns json unchanged — never throws).
-     *
-     * UNKNOWN: whether the server accepts background_gradient_colors as an input field,
-     * stores it, and returns it to recipients. Verify on a second account after the first
-     * successful build. The NoteThemeProbe in Settings shows what the server sends back.
-     */
-    public static String injectGradientIntoJson(String json) {
-        try {
-            if (json == null || json.isEmpty()) return json;
-
-            JSONObject obj = new JSONObject(json);
-
-            // Read background_color_hex from the JSON — no extra parameters needed.
-            String backgroundHex = obj.optString("background_color_hex", null);
-            if (backgroundHex == null || backgroundHex.isEmpty()) return json;
-
-            String[] hexes = comboHexes(backgroundHex);
-            if (hexes == null || hexes.length < 2) return json;
-
-            // If background_gradient_colors is already present, check its origin.
-            if (obj.has("background_gradient_colors")) {
-                JSONArray existing = obj.optJSONArray("background_gradient_colors");
-                if (existing != null && existing.length() >= 2) {
-                    // Check if it's a server list (not marked by us with alpha FE).
-                    String first = existing.optString(0, "");
-                    if (!first.startsWith("#FE")) {
-                        // Server delivered a real gradient — count it and leave it.
-                        countServerList();
-                        return json;
-                    }
-                    // Otherwise it's our own marked list — replace it with the fresh one below.
-                }
-            }
-
-            // Inject the gradient as a JSON array.
-            JSONArray gradient = new JSONArray();
-            for (String hex : hexes) gradient.put(hex);
-            obj.put("background_gradient_colors", gradient);
-            return obj.toString();
-
-        } catch (Throwable t) {
-            // Never break the note post — return original JSON untouched.
-            return json;
         }
     }
 
