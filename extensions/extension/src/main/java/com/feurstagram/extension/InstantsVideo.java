@@ -63,8 +63,21 @@ final class InstantsVideo {
             armed = pending;
             pending = null;
         }
-        if (armed == null || !armed.isFile() || armed.length() == 0) return recorded;
-        return armed;
+        boolean used = armed != null && armed.isFile() && armed.length() > 0;
+        swapped = used;
+        return used ? armed : recorded;
+    }
+
+    private static volatile boolean swapped;
+
+    /**
+     * The composition shifts the crop by this camera-preview offset. A gallery video was never shown in the
+     * preview, so it gets 0, which is a plain centred crop; a camera recording keeps its own offset.
+     */
+    static Float cropOffset(Float stock) {
+        if (!swapped) return stock;
+        swapped = false;
+        return 0f;
     }
 
     static boolean hasPending() {

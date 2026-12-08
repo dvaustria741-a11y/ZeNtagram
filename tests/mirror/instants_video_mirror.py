@@ -118,7 +118,8 @@ def main(dex_dir):
         params = matching[0][1]
         check("the six parameters before the File are references (so the File is p7)",
               all(p.startswith("L") for p in params[:6]), params[:7])
-        check("the hook register p7 is a single-width register (File is an object)", params[6] == FILE)
+        check("the parameter after the File is a java.lang.Float (p8, an object)", len(params) > 7 and params[7] == "Ljava/lang/Float;", params[:9])
+    check("the hook register p7 is a single-width register (File is an object)", params[6] == FILE)
 
 
 if __name__ == "__main__":

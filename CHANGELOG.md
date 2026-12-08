@@ -127,6 +127,7 @@ All notable changes to Feurstagram should be documented in this file.
   stored flags. The Quoicouview card and "What's new" now follow the launch directly.
 
 ### Fixed
+- Instants gallery video: the crop used the camera preview's offset, which shifted the video up and left a black bar. Gallery videos now get a centred crop. Not compiled or run yet.
 - Instants video: the viewer player starts muted in stock Instagram; a new setting starts Instants videos with sound on this phone only, and the picker now says whether the chosen video has an audio track. Not compiled or run yet.
 
 - **Instants music picker** did not open (the browse session id was passed as null, which the picker

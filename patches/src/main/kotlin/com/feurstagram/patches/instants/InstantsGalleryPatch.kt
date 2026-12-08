@@ -111,12 +111,17 @@ val instantsGalleryPatch = bytecodePatch(
             method.name == "<init>" && method.parameterTypes.getOrNull(6)?.toString() == FILE &&
                 method.parameterTypes.count { it.toString() == FILE } == 1
         }.singleOrNull() ?: throw PatchException("Video coroutine has no unique constructor taking a File as 7th parameter")
+        if (videoConstructor.parameterTypes.getOrNull(7)?.toString() != "Ljava/lang/Float;") {
+            throw PatchException("The parameter after the File is not a Float")
+        }
         // p0 this, p1..p6 the six references before the File, so the File is p7.
         videoConstructor.addInstructions(
             0,
             """
                 invoke-static/range { p7 .. p7 }, $GALLERY->takePendingVideo($FILE)$FILE
                 move-result-object p7
+                invoke-static/range { p8 .. p8 }, $GALLERY->videoCropOffset(Ljava/lang/Float;)Ljava/lang/Float;
+                move-result-object p8
             """,
         )
 

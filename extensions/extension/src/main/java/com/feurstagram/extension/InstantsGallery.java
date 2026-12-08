@@ -111,6 +111,11 @@ public final class InstantsGallery {
         return InstantsVideo.takePending(recorded);
     }
 
+    /** Injected right after takePendingVideo, on the Float parameter that follows the File. */
+    public static Float videoCropOffset(Float stock) {
+        return InstantsVideo.cropOffset(stock);
+    }
+
     /** Injected where the Instants video player's muted state is created; stock is always true. */
     public static boolean viewerStartsMuted(boolean stock) {
         return InstantsVideo.viewerStartsMuted(stock);
