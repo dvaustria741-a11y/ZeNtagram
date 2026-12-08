@@ -1,19 +1,15 @@
 package com.feurstagram.extension;
 
+import android.app.Dialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.view.Gravity;
-import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.TextView;
-
-import androidx.annotation.NonNull;
-
-import com.google.android.material.bottomsheet.BottomSheetDialog;
 
 /**
  * NoteExpiryOverride
@@ -54,7 +50,7 @@ public final class NoteExpiryOverride {
 
     private static SharedPreferences prefs = null;
 
-    private static SharedPreferences getPrefs(@NonNull Context ctx) {
+    private static SharedPreferences getPrefs(Context ctx) {
         if (prefs == null) {
             prefs = ctx.getApplicationContext()
                        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -93,12 +89,12 @@ public final class NoteExpiryOverride {
      *
      * Called from Smali injected by NoteExpiryPatch into onCreate/onViewCreated.
      *
-     * @param ctx        Activity or Fragment context
-     * @param parent     The ViewGroup holding the existing style buttons
+     * @param ctx    Activity or Fragment context
+     * @param parent The ViewGroup holding the existing style buttons
      */
     public static void injectDurationButton(
-            @NonNull Context ctx,
-            @NonNull ViewGroup parent
+            Context ctx,
+            ViewGroup parent
     ) {
         // ⏱ button — matches the visual weight of the existing icon buttons
         ImageButton btn = new ImageButton(ctx);
@@ -120,10 +116,10 @@ public final class NoteExpiryOverride {
         parent.addView(btn);
     }
 
-    // ── Bottom sheet ──────────────────────────────────────────────────────────
+    // ── Duration picker ───────────────────────────────────────────────────────
 
-    private static void showDurationSheet(@NonNull Context ctx) {
-        BottomSheetDialog sheet = new BottomSheetDialog(ctx);
+    private static void showDurationSheet(Context ctx) {
+        Dialog sheet = new Dialog(ctx);
 
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -182,7 +178,7 @@ public final class NoteExpiryOverride {
 
     // ── Utility ───────────────────────────────────────────────────────────────
 
-    private static int dpToPx(@NonNull Context ctx, int dp) {
+    private static int dpToPx(Context ctx, int dp) {
         float density = ctx.getResources().getDisplayMetrics().density;
         return Math.round(dp * density);
     }
