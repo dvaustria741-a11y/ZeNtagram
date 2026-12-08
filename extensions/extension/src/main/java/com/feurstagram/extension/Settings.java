@@ -975,6 +975,10 @@ public final class Settings {
         colorRow.setOnClickListener(v -> NoteStyleOverride.pickTextColor(context,
                 () -> setSupportText(colorRow, NoteStyleOverride.colorLabel())));
 
+        LinearLayout expiryRow = makeRow(context, group, "Notes duration", NoteExpiryOverride.label());
+        expiryRow.setOnClickListener(v -> NoteExpiryOverride.pick(context,
+                () -> setSupportText(expiryRow, NoteExpiryOverride.label())));
+
         LinearLayout comboRow = makeRow(context, group, "Combined colors", NoteBubbleColors.paintLabel());
         comboRow.setOnClickListener(v -> NoteBubbleColors.pickPaint(context,
                 () -> setSupportText(comboRow, NoteBubbleColors.paintLabel())));

@@ -143,6 +143,22 @@ if len(openers) == 1:
               if not m.get_access_flags() & STATIC and params(m) == [STRING] and returns(m) == "V"]
     check(len(adders) == 1, "one string adder", [m.get_name() for m in adders])
 
+texts = [i for i, x in enumerate(insns)
+         if x.get_name() == "const-string" and x.get_output().endswith(', "text"')]
+check(len(texts) == 1, "expiry: one text key", texts)
+if len(texts) == 1:
+    key = regs(insns[texts[0]])[0]
+    at = next((i for i in range(texts[0] + 1, texts[0] + 6)
+               if is_put(insns[i]) and regs(insns[i])[2] == key), None)
+    check(at is not None, "expiry: put after text", at)
+    if at is not None:
+        first, second = insns[at + 1], insns[at + 2]
+        check(first.get_name() == "const-string" and second.get_name() == "move-object/from16",
+              "expiry: two registers freed after put", (first.get_output(), second.get_output()))
+        free = {regs(first)[0], regs(second)[0]}
+        check(len(free) == 2 and regs(insns[at])[0] not in free
+              and max(free | {regs(insns[at])[0]}) <= 15, "expiry: registers usable", free)
+
 fragments = []
 for cls in dex_classes(VIEWS % "Pog"):
     held = {f.get_descriptor() for f in cls.get_fields() if not f.get_access_flags() & STATIC}
