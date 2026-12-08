@@ -959,6 +959,8 @@ public final class Settings {
         addRow(context, group, "Highest refresh rate", "highest_refresh_rate", RefreshRate.isEnabled());
         addRow(context, group, "Thicker story progress bar", "thick_story_bar", StoryBar.isEnabled());
         addRow(context, group, "Skip build expired screen", "remove_build_expired", BuildExpiry.suppress());
+        addRow(context, group, "Boost button unlock (experiment)", "boost_eligible_unlock",
+                BoostEligible.isUnlocked());
         sealGroup(context, group);
 
         LinearLayout noteMusic = addGroup(context, column);
