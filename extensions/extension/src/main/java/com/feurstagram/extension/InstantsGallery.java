@@ -103,9 +103,18 @@ public final class InstantsGallery {
         });
     }
 
+    /**
+     * Injected at the start of the recorded-video job's constructor. Returns the armed gallery video
+     * once, else the file the camera just recorded.
+     */
+    public static java.io.File takePendingVideo(java.io.File recorded) {
+        return InstantsVideo.takePending(recorded);
+    }
+
     /** Called when the Instants camera view model is cleared. */
     public static void onCameraClosed() {
         InstantsMusic.onCameraClosed();
+        InstantsVideo.discard();
         MAIN.post(() -> {
             cameraOpen = false;
             synchronized (LOCK) {
@@ -152,6 +161,7 @@ public final class InstantsGallery {
 
     /** Arms a photo for the next shutter press. Call on the main thread. */
     static void setPending(Bitmap bitmap) {
+        InstantsVideo.discard();
         synchronized (LOCK) {
             pending = bitmap;
             pendingCrop = null;
@@ -167,6 +177,7 @@ public final class InstantsGallery {
      */
     static void setPendingWithCrop(Bitmap bitmap,
             float left, float top, float right, float bottom) {
+        InstantsVideo.discard();
         synchronized (LOCK) {
             pending = bitmap;
             pendingCrop = new float[] {left, top, right, bottom};
@@ -179,6 +190,11 @@ public final class InstantsGallery {
         synchronized (LOCK) {
             if (pending != null) pendingCrop = new float[] {left, top, right, bottom};
         }
+    }
+
+    /** A gallery video was armed, so a gallery photo must not also be. Main thread. */
+    static void clearPhoto() {
+        discard();
     }
 
     private static void discard() {

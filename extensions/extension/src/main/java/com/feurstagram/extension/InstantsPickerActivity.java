@@ -43,7 +43,8 @@ public final class InstantsPickerActivity extends Activity {
         }
         try {
             Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
-            pick.setType("image/*");
+            pick.setType("*/*");
+            pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"});
             pick.addCategory(Intent.CATEGORY_OPENABLE);
             startActivityForResult(pick, REQUEST_PICK);
         } catch (Throwable t) {
@@ -64,6 +65,39 @@ public final class InstantsPickerActivity extends Activity {
         final Context       app      = getApplicationContext();
         final ContentResolver resolver = app.getContentResolver();
         final Handler       main     = new Handler(Looper.getMainLooper());
+        String type = null;
+        try {
+            type = resolver.getType(uri);
+        } catch (Throwable ignored) {
+        }
+        if (InstantsVideo.isVideoMime(type)) {
+            final boolean mute = InstantsVideo.muteEnabled();
+            Toast.makeText(app, "Preparing the video…", Toast.LENGTH_SHORT).show();
+            new Thread(() -> {
+                java.io.File file = null;
+                String failure = null;
+                try {
+                    file = InstantsVideo.prepare(app, uri, mute);
+                    if (file == null) failure = "That video has no readable video track";
+                } catch (Throwable t) {
+                    failure = "Could not read that video: " + t.getClass().getSimpleName();
+                }
+                final java.io.File result = file;
+                final String message = failure;
+                main.post(() -> {
+                    if (result != null) {
+                        InstantsVideo.arm(result);
+                        Toast.makeText(app, mute
+                                ? "Video ready, without sound. Hold the shutter to send it."
+                                : "Video ready. Hold the shutter to send it.", Toast.LENGTH_LONG).show();
+                    } else {
+                        Toast.makeText(app, message, Toast.LENGTH_LONG).show();
+                    }
+                    if (!isFinishing()) finish();
+                });
+            }, "feurstagram-instants-video").start();
+            return;
+        }
         new Thread(() -> {
             Bitmap bitmap = null;
             try {

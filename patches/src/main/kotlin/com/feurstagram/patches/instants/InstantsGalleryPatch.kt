@@ -23,6 +23,10 @@ private const val PICKER = "com.feurstagram.extension.InstantsPickerActivity"
 private const val CAMERA_VIEW_MODEL = "Lcom/instagram/quicksnap/camera/domain/QuickSnapCameraViewModel;"
 private const val CAPTURE_COROUTINE = "Lcom/instagram/quicksnap/camera/domain/QuickSnapCameraViewModel\$onCaptured\$3;"
 private const val BITMAP = "Landroid/graphics/Bitmap;"
+// Same kind of anchor for the hold-shutter video job. Its constructor takes the recorded java.io.File
+// as the 7th declared parameter (p7, after this and six references), read from 457.0.0.55.73.
+private const val VIDEO_COROUTINE = "Lcom/instagram/quicksnap/camera/domain/QuickSnapCameraViewModel\$onVideoRecorded\$2;"
+private const val FILE = "Ljava/io/File;"
 
 /** Declares the picker relay activity that InstantsGallery starts. */
 @Suppress("unused")
@@ -83,6 +87,22 @@ val instantsGalleryPatch = bytecodePatch(
             """
                 invoke-static/range { p2 .. p2 }, $GALLERY->takePending($BITMAP)$BITMAP
                 move-result-object p2
+            """,
+        )
+
+        // Video swap: the recorded-video job's constructor receives the recorded File. An armed gallery
+        // video replaces it, so Instagram composes and uploads it like a recording.
+        val video = mutableClassDefBy(VIDEO_COROUTINE)
+        val videoConstructor = video.methods.filter { method ->
+            method.name == "<init>" && method.parameterTypes.getOrNull(6)?.toString() == FILE &&
+                method.parameterTypes.count { it.toString() == FILE } == 1
+        }.singleOrNull() ?: throw PatchException("Video coroutine has no unique constructor taking a File as 7th parameter")
+        // p0 this, p1..p6 the six references before the File, so the File is p7.
+        videoConstructor.addInstructions(
+            0,
+            """
+                invoke-static/range { p7 .. p7 }, $GALLERY->takePendingVideo($FILE)$FILE
+                move-result-object p7
             """,
         )
 

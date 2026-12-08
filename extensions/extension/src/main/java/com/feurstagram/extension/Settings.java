@@ -1058,6 +1058,7 @@ public final class Settings {
 
         LinearLayout instants = addSection(context, column, "Instants");
         addRow(context, instants, "Music button on the camera", InstantsMusic.KEY, InstantsMusic.isEnabled());
+        addRow(context, instants, "Mute gallery videos", InstantsVideo.KEY_MUTE, InstantsVideo.muteEnabled());
         sealGroup(context, instants);
 
         LinearLayout probe = addSection(context, column, "Instants probe");
@@ -1827,6 +1828,9 @@ public final class Settings {
         }
         if (key.equals("allow_screenshots")) {
             return "Remove Instagram's screenshot and screen-recording block in chats, stories and other protected screens. Applies after the restart.";
+        }
+        if (key.equals(InstantsVideo.KEY_MUTE)) {
+            return "When you pick a video with the gallery button, remove its sound before it is sent. Off keeps the original audio.";
         }
         if (key.equals(InstantsMusic.KEY)) {
             return "Adds a music button to the Instants camera. Pick a song from Instagram's own catalog and it is sent with the next instant. Not tested on a device; whether the server and the viewer accept music on an instant is unverified.";

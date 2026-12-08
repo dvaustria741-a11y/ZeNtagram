@@ -6,8 +6,16 @@ All notable changes to Feurstagram should be documented in this file.
 
 ### Added
 
-- **Instants music** (Instants camera, Settings → Instants, on by default). A music-note button next to the
-  gallery button opens Instagram's own music browser (the one Notes shows) in its bottom sheet. The picked
+- **Instants gallery video** (gallery button on the Instants camera). The picker now also lists videos.
+  A picked video keeps its audio, or loses it when Settings → Instants → Mute gallery videos is on
+  (the video track is copied without re-encoding). Hold the shutter, for any length of time, and the
+  recorded file is replaced by the picked video inside Instagram's own recorded-video job, so Instagram
+  composes and uploads it like a recording. A tap on the shutter still sends a picked photo. No length limit is
+  applied by the patch; the hold-shutter recording limit itself was not located, and whether Instagram's
+  compose step or the server rejects long videos is unverified. Not compiled or run yet.
+
+- **Instants music** (Instants camera, Settings → Instants, on by default). A music-note button on its own row under
+  the top bar opens Instagram's own music browser (the one Notes shows) in its bottom sheet. The picked
   song shows as a chip on the camera, tap it to remove. On the next shutter press, photo or video, the
   patch hands the pending upload to the extension just before it is queued, and the extension sets the song
   with the app's own setter, so the app writes `music_params` itself. Uses Notes' own picker settings
